@@ -1,26 +1,73 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --bg: #f3efe6;
+  --card: #fffdf8;
+  --sunken: #efeae0;
+  --ink: #1c1914;
+  --muted: #6d655c;
+  --line: #e3dacd;
+  --green: #0d6a4c;
+  --amber: #8a5a00;
+  --amber-soft: #f8ecd4;
+  --danger: #8f2d2d;
+  --danger-soft: #f8e6e4;
+  --action: #0e6b52;
+  --action-hover: #0b5743;
+  --on-action: #f4fbf7;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --bg: #12110e;
+    --card: #1c1b17;
+    --sunken: #15140f;
+    --ink: #f4f0e6;
+    --muted: #b0a89c;
+    --line: #322f29;
+    --green: #8ee0c4;
+    --amber: #f0c27a;
+    --amber-soft: #3a2e18;
+    --danger: #f0b0aa;
+    --danger-soft: #3a2220;
+    --action: #1f8a68;
+    --action-hover: #187256;
+    --on-action: #f4fbf7;
+    color-scheme: dark;
   }
 }
 
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-green: var(--green);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, georgia, serif;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(
+      900px 420px at 50% -80px,
+      color-mix(in oklab, var(--green) 16%, transparent),
+      transparent 70%
+    ),
+    var(--bg);
+  color: var(--ink);
+}
+
+::selection {
+  background: color-mix(in oklab, var(--green) 28%, transparent);
 }

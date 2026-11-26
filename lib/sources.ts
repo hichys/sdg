@@ -1,0 +1,121 @@
+import { COMMISSION_FACTOR } from "@/lib/calc";
+import { parseLydollarHtml } from "@/lib/lydollar";
+import type { SellQuote, UsdQuote } from "@/lib/types";
+
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const LYDOLLAR_URL = "https://t.me/s/lydollar";
+const BINANCE_URL =
+  "https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search";
+
+export class SourceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SourceError";
+  }
+}
+
+async function readBody(
+  response: Response,
+  errorMessage: string,
+  blockedMessage = errorMessage,
+): Promise<string> {
+  if (!response.ok) {
+    throw new SourceError(
+      response.status === 403 || response.status === 451
+        ? blockedMessage
+        : errorMessage,
+    );
+  }
+  return response.text();
+}
+
+export async function fetchUsdQuote(now = new Date()): Promise<UsdQuote> {
+  let response: Response;
+  try {
+    response = await fetch(LYDOLLAR_URL, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        "User-Agent": BROWSER_UA,
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en,ar;q=0.8",
+      },
+    });
+  } catch {
+    throw new SourceError("Could not reach the lydollar channel.");
+  }
+
+  const html = await readBody(
+    response,
+    "Could not read the lydollar channel.",
+  );
+  const parsed = parseLydollarHtml(html, now);
+  if (!parsed) {
+    throw new SourceError("No dollar rate in the latest posts.");
+  }
+
+  return {
+    ...parsed,
+    withCommission: parsed.rate * COMMISSION_FACTOR,
+  };
+}
+
+type BinancePayload = {
+  code?: string;
+  data?: Array<{ adv?: { price?: string } }>;
+};
+
+export async function fetchSellQuote(): Promise<SellQuote> {
+  let response: Response;
+  try {
+    response = await fetch(BINANCE_URL, {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": BROWSER_UA,
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        asset: "USDT",
+        fiat: "SDG",
+        tradeType: "SELL",
+        page: 1,
+        rows: 5,
+        payTypes: [],
+        publisherType: null,
+      }),
+    });
+  } catch {
+    throw new SourceError("Could not reach Binance P2P.");
+  }
+
+  const raw = await readBody(
+    response,
+    "Binance returned an error.",
+    "Binance blocked this server. The function must run in Frankfurt (fra1), not a US region.",
+  );
+  let payload: BinancePayload;
+  try {
+    payload = JSON.parse(raw) as BinancePayload;
+  } catch {
+    throw new SourceError("Binance returned an unreadable response.");
+  }
+
+  if (payload.code !== "000000" || !Array.isArray(payload.data)) {
+    throw new SourceError("Binance returned no SDG sell prices.");
+  }
+
+  const prices = payload.data
+    .map((row) => Number(row.adv?.price))
+    .filter((price) => Number.isFinite(price) && price > 0);
+
+  if (prices.length === 0) {
+    throw new SourceError("Binance returned no SDG sell prices.");
+  }
+
+  return { price: Math.max(...prices) };
+}
