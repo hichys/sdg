@@ -150,7 +150,6 @@ export function NotifyToggle() {
       const body = (await response.json().catch(() => null)) as {
         ok?: boolean;
         desktop?: boolean;
-        webPush?: number;
         error?: string;
       } | null;
       if (!response.ok || !body?.ok) {
@@ -168,16 +167,18 @@ export function NotifyToggle() {
     }
   }
 
-  if (status === "unknown") return null;
+  if (status === "unknown") {
+    return <p className="text-sm text-muted">Loading alert settings…</p>;
+  }
 
   const webOn = status === "on";
 
   return (
-    <div className="mt-3 space-y-2">
+    <div className="space-y-3">
       <button
         type="button"
         onClick={() => void setDesktopEnabled(!desktop)}
-        className="flex h-11 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold"
+        className="flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold"
       >
         {desktop ? "Desktop alerts on" : "Desktop alerts off"}
       </button>
@@ -192,7 +193,7 @@ export function NotifyToggle() {
           type="button"
           onClick={() => void (webOn ? disableWebPush() : enableWebPush())}
           disabled={status === "working" || status === "blocked"}
-          className="flex h-11 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold disabled:opacity-60"
+          className="flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold disabled:opacity-60"
         >
           {status === "working"
             ? "Working…"
@@ -208,16 +209,25 @@ export function NotifyToggle() {
         type="button"
         onClick={() => void sendTest()}
         disabled={testing}
-        className="flex h-11 w-full items-center justify-center rounded-2xl bg-action text-sm font-semibold text-on-action disabled:opacity-60"
+        className="flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-sunken text-sm font-semibold disabled:opacity-60"
       >
         {testing ? "Sending test…" : "Send test alert"}
       </button>
 
-      <p className="text-xs leading-5 text-muted">
-        Desktop alerts come from this PC while <code className="text-[11px]">npm run dev</code>{" "}
-        (or start) is running. Browser push only works if that browser stays open in the
-        background. Rate checks run about once a minute.
-      </p>
+      <div className="rounded-2xl border border-line bg-card px-4 py-4 text-sm leading-6 text-muted">
+        <p>
+          Alerts fire only when a <span className="text-ink">1,000 SDG → LYD</span>{" "}
+          rate moves by <span className="text-ink">0.01 or more</span> (for example
+          0.889 → 0.899 or 0.879).
+        </p>
+        <p className="mt-3">
+          Desktop toasts come from this PC while{" "}
+          <code className="text-[11px] text-ink">npm run dev</code> or{" "}
+          <code className="text-[11px] text-ink">npm start</code> is running. Checks
+          run about once a minute.
+        </p>
+      </div>
+
       {message ? <p className="text-xs text-danger">{message}</p> : null}
     </div>
   );

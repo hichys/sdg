@@ -7,13 +7,15 @@ import { loadRates } from "@/lib/load-rates";
 import { showLocalNotification } from "@/lib/local-notify";
 import { listSubscriptions, removeSubscription } from "@/lib/push-store";
 import {
-  rateAlerts,
-  rateSnapshot,
+  applyRateAlerts,
   type RateAlert,
   type RatePoint,
   type RateSnapshot,
 } from "@/lib/rate-changes";
 import { configureWebPush } from "@/lib/vapid";
+
+/** Alert only when 1,000 SDG → LYD moves by at least this much. */
+const THOUSAND_SDG_MIN_DELTA = 0.01;
 
 const snapshotPath = path.join(process.cwd(), "data", "last-rates.json");
 const globalKey = "__lydSdgRateWatcher";
@@ -39,45 +41,36 @@ async function writeSnapshot(snapshot: RateSnapshot): Promise<void> {
   await writeFile(snapshotPath, JSON.stringify(snapshot), "utf8");
 }
 
+/** Only the 1,000 SDG → LYD cross rates, with a ±0.01 alert threshold. */
 function buildPoints(report: Awaited<ReturnType<typeof loadRates>>): RatePoint[] {
-  return [
-    ...report.channels.map((channel) => ({
-      id: channel.id,
-      label: channel.label,
-      rate: channel.rate,
-      title: "USD rate",
-      unit: "LYD",
-    })),
-    {
-      id: "sell",
-      label: "Binance sell",
-      rate: report.sell?.price ?? null,
-      title: "SDG price",
-      unit: "SDG",
-    },
-    ...(report.scenarios ?? []).map((scenario) => ({
-      id: `thousand-${scenario.id}`,
-      label: scenario.title,
-      rate: scenario.thousandSdgToLyd,
-      title: "1,000 SDG rate",
-      unit: "LYD",
-      decimals: 3,
-    })),
-  ];
+  return (report.scenarios ?? []).map((scenario) => ({
+    id: `thousand-${scenario.id}`,
+    label: scenario.title,
+    rate: scenario.thousandSdgToLyd,
+    title: "1,000 SDG rate",
+    unit: "LYD",
+    decimals: 3,
+    minDelta: THOUSAND_SDG_MIN_DELTA,
+  }));
 }
 
 async function deliverAlerts(alerts: RateAlert[]): Promise<void> {
   if (alerts.length === 0) return;
 
   const prefs = await getAlertPrefs();
+  const combined: RateAlert = {
+    title:
+      alerts.length === 1
+        ? alerts[0].title
+        : "1,000 SDG rates moved",
+    body: alerts.map((alert) => alert.body).join("\n"),
+  };
 
   if (prefs.desktop) {
-    for (const alert of alerts) {
-      try {
-        await showLocalNotification(alert);
-      } catch {
-        // Desktop toast failed; still try Web Push below.
-      }
+    try {
+      await showLocalNotification(combined);
+    } catch {
+      // Desktop toast failed; still try Web Push below.
     }
   }
 
@@ -87,21 +80,19 @@ async function deliverAlerts(alerts: RateAlert[]): Promise<void> {
   if (subscriptions.length === 0) return;
 
   await configureWebPush();
-  for (const alert of alerts) {
-    const payload = JSON.stringify(alert);
-    await Promise.all(
-      subscriptions.map(async (subscription) => {
-        try {
-          await sendNotification(subscription, payload, { TTL: 60 * 60 });
-        } catch (error) {
-          const status = (error as { statusCode?: number }).statusCode;
-          if (status === 404 || status === 410) {
-            await removeSubscription(subscription.endpoint);
-          }
+  const payload = JSON.stringify(combined);
+  await Promise.all(
+    subscriptions.map(async (subscription) => {
+      try {
+        await sendNotification(subscription, payload, { TTL: 60 * 60 });
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410) {
+          await removeSubscription(subscription.endpoint);
         }
-      }),
-    );
-  }
+      }
+    }),
+  );
 }
 
 export async function checkRatesAndNotify(): Promise<void> {
@@ -110,12 +101,11 @@ export async function checkRatesAndNotify(): Promise<void> {
   try {
     const report = await loadRates(DEFAULT_CHANNEL.id);
     const next = buildPoints(report);
-    const previous = await readSnapshot();
-    const snapshot = rateSnapshot(next);
-    await writeSnapshot(snapshot);
-    if (!previous) return;
+    if (next.length === 0) return;
 
-    const alerts = rateAlerts(previous, next);
+    const previous = await readSnapshot();
+    const { alerts, baseline } = applyRateAlerts(previous, next);
+    await writeSnapshot(baseline);
     await deliverAlerts(alerts);
   } finally {
     checking = false;
@@ -127,7 +117,7 @@ export async function sendTestAlert(): Promise<{ desktop: boolean; webPush: numb
   const prefs = await getAlertPrefs();
   const alert: RateAlert = {
     title: "LYD SDG test alert",
-    body: "Desktop alerts are working. Rate changes will show like this.",
+    body: "Desktop alerts are working. A 1,000 SDG move of 0.01+ will notify like this.",
   };
 
   let desktop = false;

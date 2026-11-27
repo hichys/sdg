@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppMenu } from "@/components/app-menu";
 import { Calculator } from "@/components/calculator";
-import { NotifyToggle } from "@/components/notify-toggle";
 import { CHANNELS, getChannel, type ChannelId } from "@/lib/channels";
 import { formatAmount, formatThousandSdg } from "@/lib/format";
 import { buildReport } from "@/lib/report";
@@ -117,12 +117,17 @@ export function RateBoard() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 pt-6 md:max-w-3xl md:pt-10">
       <header>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-green">
-          Parallel market
-        </p>
-        <h1 className="mt-2 font-serif text-[2.05rem] leading-none tracking-tight md:text-5xl">
-          LYD ⇄ SDG Rates
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-green">
+              Parallel market
+            </p>
+            <h1 className="mt-2 font-serif text-[2.05rem] leading-none tracking-tight md:text-5xl">
+              LYD ⇄ SDG Rates
+            </h1>
+          </div>
+          <AppMenu />
+        </div>
         <p className="mt-3 text-sm text-muted" aria-live="polite">
           {data
             ? `Last updated ${data.fetchedAtLabel} · Tripoli`
@@ -172,7 +177,6 @@ export function RateBoard() {
               ? "Loading…"
               : "Refresh"}
           </button>
-        <NotifyToggle />
         <div
           role="tablist"
           aria-label="App sections"

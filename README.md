@@ -21,7 +21,7 @@ Most figures are rounded to 2 decimals with thousands separators. The `1,000 SDG
 
 **Copy report** puts the same figures on the clipboard as plain text for WhatsApp.
 
-**Desktop alerts** (default on) show a Windows toast when a tracked price rises or falls: every channel’s USD rate, the Binance SDG sell price, and each `1,000 SDG → LYD` cross rate. Use **Send test alert** to verify. The `npm run dev` or `npm start` process has to keep running. Optional browser push still needs that browser open in the background. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
+**Notifications** live on `/alerts`, opened from the upper-right ☰ menu. Desktop alerts (default on) show a Windows toast when a `1,000 SDG → LYD` rate moves by **0.01 or more** (for example 0.889 → 0.899 or 0.879). Smaller moves are ignored until the total change from the last alert reaches 0.01. The `npm run dev` or `npm start` process has to keep running. Optional browser push still needs that browser open in the background. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
 
 No database, no accounts, and no environment variables.
 
