@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NotifyToggle } from "@/components/notify-toggle";
 import { CHANNELS, getChannel, type ChannelId } from "@/lib/channels";
-import { formatAmount } from "@/lib/format";
+import { formatAmount, formatThousandSdg } from "@/lib/format";
 import { buildReport } from "@/lib/report";
 import type { RatesResponse, Scenario } from "@/lib/types";
 
@@ -346,7 +346,7 @@ function ResultCard({ scenario }: { scenario: Scenario }) {
           <div className="flex items-baseline justify-between gap-3 border-t border-line bg-sunken px-4 py-3">
             <span className="text-xs text-muted">1,000 SDG</span>
             <span className="font-serif text-2xl leading-none tabular-nums">
-              {formatAmount(scenario.thousandSdgToLyd)}
+              {formatThousandSdg(scenario.thousandSdgToLyd)}
               <span className="ml-1.5 font-sans text-sm font-medium text-muted">LYD</span>
             </span>
           </div>

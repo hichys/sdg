@@ -41,16 +41,24 @@ export async function checkRatesAndNotify(): Promise<void> {
         id: channel.id,
         label: channel.label,
         rate: channel.rate,
-        title: "USD rate updated",
+        title: "USD rate",
         unit: "LYD",
       })),
       {
         id: "sell",
         label: "Binance sell",
         rate: report.sell?.price ?? null,
-        title: "SDG price updated",
+        title: "SDG price",
         unit: "SDG",
       },
+      ...(report.scenarios ?? []).map((scenario) => ({
+        id: `thousand-${scenario.id}`,
+        label: scenario.title,
+        rate: scenario.thousandSdgToLyd,
+        title: "1,000 SDG rate",
+        unit: "LYD",
+        decimals: 3,
+      })),
     ];
     const previous = await readSnapshot();
     const snapshot = rateSnapshot(next);

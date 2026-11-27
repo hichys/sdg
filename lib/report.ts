@@ -1,4 +1,4 @@
-import { formatAmount } from "@/lib/format";
+import { formatAmount, formatThousandSdg } from "@/lib/format";
 import type { RatesResponse } from "@/lib/types";
 
 /** Plain text for WhatsApp. Matches the figures shown on screen. */
@@ -45,7 +45,7 @@ export function buildReport(data: RatesResponse): string {
       lines.push(scenario.error ?? "Unavailable");
     } else {
       lines.push(`1 LYD = ${formatAmount(scenario.lydToSdg)} SDG`);
-      lines.push(`1,000 SDG = ${formatAmount(scenario.thousandSdgToLyd)} LYD`);
+      lines.push(`1,000 SDG = ${formatThousandSdg(scenario.thousandSdgToLyd)} LYD`);
     }
     lines.push("");
   }

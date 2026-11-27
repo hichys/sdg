@@ -139,7 +139,7 @@ export function NotifyToggle() {
       <p className="mt-2 text-xs leading-5 text-muted">
         {status === "blocked"
           ? "Allow notifications for this site in the browser settings, then reload."
-          : "Each channel USD rate and the Binance SDG price send their own alert. The page can stay closed. Chrome or Edge must keep running, and this server must stay running. On iPhone, add the site to the Home Screen first."}
+          : "Each USD rate, the Binance SDG price, and each 1,000 SDG → LYD rate send their own alert when they rise or fall. The page can stay closed. Chrome or Edge must keep running, and this server must stay running. On iPhone, add the site to the Home Screen first."}
       </p>
       {message ? <p className="mt-1 text-xs text-danger">{message}</p> : null}
     </div>
