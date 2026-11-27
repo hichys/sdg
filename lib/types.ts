@@ -1,5 +1,11 @@
+export type ChannelInfo = {
+  id: string;
+  label: string;
+  url: string;
+};
+
 export type UsdQuote = {
-  /** LYD per 1 USD, from the latest matching lydollar post. */
+  /** LYD per 1 USD, from the latest matching post on the selected channel. */
   rate: number;
   /** rate × 1.02. Full precision; round only when displaying. */
   withCommission: number;
@@ -31,6 +37,7 @@ export type Scenario = {
 export type RatesResponse = {
   fetchedAt: string;
   fetchedAtLabel: string;
+  channel: ChannelInfo;
   usd: UsdQuote | null;
   usdError: string | null;
   sell: SellQuote | null;

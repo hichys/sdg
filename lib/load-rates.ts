@@ -1,12 +1,13 @@
 import { unstable_cache } from "next/cache";
 import { buildScenarios, COMMISSION_FACTOR } from "@/lib/calc";
+import { getChannel, type ChannelId } from "@/lib/channels";
 import { fetchSellQuote, fetchUsdQuote, SourceError } from "@/lib/sources";
 import { tripoliDateKey, tripoliLabel } from "@/lib/time";
 import type { RatesResponse, SellQuote, UsdQuote } from "@/lib/types";
 
 const cachedUsd = unstable_cache(
-  async () => {
-    const quote = await fetchUsdQuote();
+  async (channelId: ChannelId) => {
+    const quote = await fetchUsdQuote(channelId);
     return { quote, asOf: new Date().toISOString() };
   },
   ["lyd-usd-quote"],
@@ -30,9 +31,13 @@ function errorMessage(reason: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function loadRates(now = new Date()): Promise<RatesResponse> {
+export async function loadRates(
+  channelId: ChannelId,
+  now = new Date(),
+): Promise<RatesResponse> {
+  const channel = getChannel(channelId);
   const [usdResult, sellResult] = await Promise.allSettled([
-    cachedUsd(),
+    cachedUsd(channel.id),
     cachedSell(),
   ]);
 
@@ -62,10 +67,11 @@ export async function loadRates(now = new Date()): Promise<RatesResponse> {
   return {
     fetchedAt: fetchedAtDate.toISOString(),
     fetchedAtLabel: tripoliLabel(fetchedAtDate),
+    channel: { id: channel.id, label: channel.label, url: channel.url },
     usd,
     usdError:
       usdResult.status === "rejected"
-        ? errorMessage(usdResult.reason, "Could not read the lydollar channel.")
+        ? errorMessage(usdResult.reason, `Could not read ${channel.label}.`)
         : null,
     sell,
     sellError:

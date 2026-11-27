@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { getChannel } from "@/lib/channels";
 import { loadRates } from "@/lib/load-rates";
 
 export const revalidate = 60;
@@ -10,12 +11,13 @@ export const preferredRegion = "fra1";
 
 export const maxDuration = 10;
 
-export async function GET() {
+export async function GET(request: Request) {
   // Skip build-time prerender. The build container is often in the US,
   // where Binance refuses the call. The deployed function runs in fra1.
   await connection();
 
-  const body = await loadRates();
+  const channel = getChannel(new URL(request.url).searchParams.get("channel"));
+  const body = await loadRates(channel.id);
   const complete = body.usd !== null && body.sell !== null;
 
   return Response.json(body, {

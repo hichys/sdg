@@ -6,13 +6,14 @@ export function buildReport(data: RatesResponse): string {
   const lines: string[] = [
     "LYD ⇄ SDG Rates",
     `Last updated: ${data.fetchedAtLabel} (Tripoli)`,
+    `Channel: ${data.channel.label}`,
     "",
   ];
 
   if (data.usd) {
     const stale = data.usd.updatedToday ? "" : " — not updated today";
     lines.push(`USD rate: ${formatAmount(data.usd.rate)} LYD`);
-    lines.push(`Lydollar post: ${data.usd.postedAtLabel} (Tripoli)${stale}`);
+    lines.push(`Post: ${data.usd.postedAtLabel} (Tripoli)${stale}`);
     lines.push(
       `USD rate with 2% commission: ${formatAmount(data.usd.withCommission)} LYD`,
     );

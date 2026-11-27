@@ -1,11 +1,15 @@
 import { COMMISSION_FACTOR } from "@/lib/calc";
+import {
+  channelPreviewUrl,
+  getChannel,
+  type ChannelId,
+} from "@/lib/channels";
 import { parseLydollarHtml } from "@/lib/lydollar";
 import type { SellQuote, UsdQuote } from "@/lib/types";
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-const LYDOLLAR_URL = "https://t.me/s/lydollar";
 const BINANCE_URL =
   "https://p2p.binance.com/bapi/c2c/v2/friendly/c2c/adv/search";
 
@@ -31,10 +35,14 @@ async function readBody(
   return response.text();
 }
 
-export async function fetchUsdQuote(now = new Date()): Promise<UsdQuote> {
+export async function fetchUsdQuote(
+  channelId: ChannelId,
+  now = new Date(),
+): Promise<UsdQuote> {
+  const channel = getChannel(channelId);
   let response: Response;
   try {
-    response = await fetch(LYDOLLAR_URL, {
+    response = await fetch(channelPreviewUrl(channel), {
       cache: "no-store",
       signal: AbortSignal.timeout(8000),
       headers: {
@@ -44,13 +52,10 @@ export async function fetchUsdQuote(now = new Date()): Promise<UsdQuote> {
       },
     });
   } catch {
-    throw new SourceError("Could not reach the lydollar channel.");
+    throw new SourceError(`Could not reach ${channel.label}.`);
   }
 
-  const html = await readBody(
-    response,
-    "Could not read the lydollar channel.",
-  );
+  const html = await readBody(response, `Could not read ${channel.label}.`);
   const parsed = parseLydollarHtml(html, now);
   if (!parsed) {
     throw new SourceError("No dollar rate in the latest posts.");

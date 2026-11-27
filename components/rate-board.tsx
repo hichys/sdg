@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CHANNELS, getChannel, type ChannelId } from "@/lib/channels";
 import { formatAmount } from "@/lib/format";
 import { buildReport } from "@/lib/report";
 import type { RatesResponse, Scenario } from "@/lib/types";
+
+const CHANNEL_STORAGE_KEY = "lyd-sdg-channel";
 
 type Phase = "loading" | "ready" | "refreshing" | "failed";
 
@@ -12,6 +15,7 @@ function isRatesResponse(value: unknown): value is RatesResponse {
   const record = value as Partial<RatesResponse>;
   return (
     typeof record.fetchedAtLabel === "string" &&
+    typeof record.channel?.id === "string" &&
     (record.scenarios === null || Array.isArray(record.scenarios))
   );
 }
@@ -21,20 +25,28 @@ export function RateBoard() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [banner, setBanner] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [channel, setChannel] = useState<ChannelId>(CHANNELS[0].id);
   const hasData = useRef(false);
+  const requestId = useRef(0);
 
-  const load = useCallback(async (manual: boolean) => {
+  const load = useCallback(async (manual: boolean, channelId: ChannelId) => {
+    const id = ++requestId.current;
     setPhase(manual && hasData.current ? "refreshing" : "loading");
     setBanner(null);
     try {
-      const response = await fetch("/api/rates", { cache: "no-store" });
+      const response = await fetch(
+        `/api/rates?channel=${encodeURIComponent(channelId)}`,
+        { cache: "no-store" },
+      );
       if (!response.ok) throw new Error("status");
       const body: unknown = await response.json();
       if (!isRatesResponse(body)) throw new Error("shape");
+      if (id !== requestId.current) return;
       hasData.current = true;
       setData(body);
       setPhase("ready");
     } catch {
+      if (id !== requestId.current) return;
       if (hasData.current) {
         setBanner("Couldn't refresh. Showing the last report.");
         setPhase("ready");
@@ -46,11 +58,20 @@ export function RateBoard() {
   }, []);
 
   useEffect(() => {
+    const initial = getChannel(localStorage.getItem(CHANNEL_STORAGE_KEY)).id;
     const timer = window.setTimeout(() => {
-      void load(false);
+      setChannel(initial);
+      void load(false, initial);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  function selectChannel(next: ChannelId) {
+    if (next === channel) return;
+    setChannel(next);
+    localStorage.setItem(CHANNEL_STORAGE_KEY, next);
+    void load(true, next);
+  }
 
   useEffect(() => {
     if (!copied) return;
@@ -96,9 +117,32 @@ export function RateBoard() {
               ? "No report yet"
               : "Fetching live rates…"}
         </p>
+        <div
+          role="radiogroup"
+          aria-label="Telegram channel"
+          className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-line bg-sunken p-1"
+        >
+          {CHANNELS.map((item) => {
+            const selected = item.id === channel;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => selectChannel(item.id)}
+                className={`flex h-11 items-center justify-center rounded-xl text-sm font-semibold ${
+                  selected ? "bg-card text-ink" : "text-muted"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
-          onClick={() => void load(true)}
+          onClick={() => void load(true, channel)}
           disabled={busy}
           className="mt-4 flex h-12 w-full items-center justify-center rounded-2xl bg-action text-base font-semibold text-on-action transition-colors hover:bg-action-hover disabled:cursor-wait disabled:opacity-60"
         >
@@ -131,7 +175,7 @@ export function RateBoard() {
                   label="USD rate"
                   value={formatAmount(data.usd.rate)}
                   unit="LYD per 1 USD"
-                  detail={`${data.usd.postedAtLabel} · Tripoli`}
+                  detail={`${data.channel.label} · ${data.usd.postedAtLabel} · Tripoli`}
                   badge={data.usd.updatedToday ? null : "not updated today"}
                 />
               ) : (
@@ -192,11 +236,11 @@ export function RateBoard() {
               From the{" "}
               <a
                 className="underline decoration-line underline-offset-2"
-                href="https://t.me/lydollar"
+                href={data.channel.url}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                lydollar
+                {data.channel.label}
               </a>{" "}
               channel and Binance P2P. Parallel-market figures, not a bank quote.
             </p>

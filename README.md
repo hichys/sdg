@@ -6,7 +6,7 @@ The browser only calls `/api/rates`. That route fetches both sources on the serv
 
 ## What it shows
 
-- **USD rate** — LYD per 1 USD, from the newest post on [t.me/s/lydollar](https://t.me/s/lydollar) that contains `الدولار=`. The post time is shown in Africa/Tripoli (UTC+2). If that post is from an earlier Tripoli day, the card is marked “not updated today”.
+- **USD rate** — LYD per 1 USD, from the newest post containing `الدولار=` on the selected Telegram channel. The switcher reads either [@lydollar](https://t.me/lydollar) or [@libya_dollar](https://t.me/libya_dollar). The choice is remembered in the browser. The post time is shown in Africa/Tripoli (UTC+2). If that post is from an earlier Tripoli day, the card is marked “not updated today”.
 - **USD rate with 2% commission** — that rate × 1.02.
 - **Binance sell price** — the highest `adv.price` from the first five USDT/SDG sell ads.
 - **Four cross rates**, each with the SDG price used, `1 LYD = … SDG`, and `1,000 SDG = … LYD`:
