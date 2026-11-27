@@ -8,7 +8,7 @@ The browser only calls `/api/rates`. That route fetches both sources on the serv
 
 - **USD rate** — LYD per 1 USD, from the newest post containing `الدولار=` on the selected Telegram channel. The switcher lists [@lydollar](https://t.me/lydollar) and [@libya_dollar](https://t.me/libya_dollar), each with that channel’s own rate beside the name. The choice is remembered in the browser. The post time is shown in Africa/Tripoli (UTC+2). If that post is from an earlier Tripoli day, the card is marked “not updated today”.
 - **USD rate with 2% commission** — that rate × 1.02.
-- **Binance sell price** — the highest `adv.price` from the first five USDT/SDG sell ads.
+- **Binance sell price** — the highest `adv.price` among USDT/SDG sell ads that accept **Bank of Khartoum** and are not marked Restricted (Binance privilege / BTC limits).
 - **Four cross rates**, each with the SDG price used, `1 LYD = … SDG`, and `1,000 SDG = … LYD`:
   - Sell price, no commission
   - Sell price, 2% commission
@@ -17,9 +17,11 @@ The browser only calls `/api/rates`. That route fetches both sources on the serv
 
 Most figures are rounded to 2 decimals with thousands separators. The `1,000 SDG = … LYD` figure uses 3 decimals. If one source fails, the other still renders and the missing one is marked.
 
+**Calculate** tab: enter an LYD amount and either estimate USDT from the USD rate (no commission, 2%, or a custom %), or enter the USDT you actually received. Edit the Binance SDG buy price. It shows total USDT, total SDG, buy rate per 1,000 SDG, and the SDG buy rate. Enter a sell rate as LYD per 1,000 SDG to get total LYD sold and profit (sold − buy).
+
 **Copy report** puts the same figures on the clipboard as plain text for WhatsApp.
 
-**Notify me of rate changes** sends a separate browser notification when a tracked price rises or falls: every channel’s USD rate, the Binance SDG sell price, and each `1,000 SDG → LYD` cross rate. The page can stay closed. The `npm run dev` or `npm start` process has to keep running, and Chrome or Edge has to be open (the tab itself can be closed). On iPhone, add the site to the Home Screen and allow notifications. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
+**Desktop alerts** (default on) show a Windows toast when a tracked price rises or falls: every channel’s USD rate, the Binance SDG sell price, and each `1,000 SDG → LYD` cross rate. Use **Send test alert** to verify. The `npm run dev` or `npm start` process has to keep running. Optional browser push still needs that browser open in the background. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
 
 No database, no accounts, and no environment variables.
 

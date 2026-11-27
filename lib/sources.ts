@@ -67,10 +67,26 @@ export async function fetchUsdQuote(
   };
 }
 
+type BinanceAdRow = {
+  privilegeType?: number | string | null;
+  adv?: {
+    price?: string;
+    privilegeType?: number | string | null;
+  };
+};
+
 type BinancePayload = {
   code?: string;
-  data?: Array<{ adv?: { price?: string } }>;
+  data?: BinanceAdRow[];
 };
+
+/** Ads Binance marks Restricted (privilege / BTC limits) — not usable for trading. */
+function isRestrictedAd(row: BinanceAdRow): boolean {
+  const privilege = row.privilegeType ?? row.adv?.privilegeType;
+  if (privilege == null || privilege === "") return false;
+  const value = Number(privilege);
+  return Number.isFinite(value) ? value !== 0 : true;
+}
 
 export async function fetchSellQuote(): Promise<SellQuote> {
   let response: Response;
@@ -89,8 +105,8 @@ export async function fetchSellQuote(): Promise<SellQuote> {
         fiat: "SDG",
         tradeType: "SELL",
         page: 1,
-        rows: 5,
-        payTypes: [],
+        rows: 10,
+        payTypes: ["BankofKhartoum"],
         publisherType: null,
       }),
     });
@@ -115,11 +131,12 @@ export async function fetchSellQuote(): Promise<SellQuote> {
   }
 
   const prices = payload.data
+    .filter((row) => !isRestrictedAd(row))
     .map((row) => Number(row.adv?.price))
     .filter((price) => Number.isFinite(price) && price > 0);
 
   if (prices.length === 0) {
-    throw new SourceError("Binance returned no SDG sell prices.");
+    throw new SourceError("Binance returned no tradeable SDG sell prices.");
   }
 
   return { price: Math.max(...prices) };

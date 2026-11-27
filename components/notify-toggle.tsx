@@ -22,12 +22,26 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 }
 
 export function NotifyToggle() {
+  const [desktop, setDesktop] = useState(true);
   const [status, setStatus] = useState<Status>("unknown");
   const [message, setMessage] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      try {
+        const prefsResponse = await fetch("/api/push/prefs");
+        if (prefsResponse.ok) {
+          const prefs = (await prefsResponse.json()) as { desktop?: boolean };
+          if (!cancelled && typeof prefs.desktop === "boolean") {
+            setDesktop(prefs.desktop);
+          }
+        }
+      } catch {
+        // Keep desktop default on.
+      }
+
       if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
         if (!cancelled) setStatus("unsupported");
         return;
@@ -44,7 +58,23 @@ export function NotifyToggle() {
     };
   }, []);
 
-  async function enable() {
+  async function setDesktopEnabled(next: boolean) {
+    setDesktop(next);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/push/prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ desktop: next }),
+      });
+      if (!response.ok) throw new Error("prefs");
+    } catch {
+      setDesktop(!next);
+      setMessage("Couldn't update desktop alerts.");
+    }
+  }
+
+  async function enableWebPush() {
     setStatus("working");
     setMessage(null);
     try {
@@ -58,10 +88,12 @@ export function NotifyToggle() {
         scope: "/",
         updateViaCache: "none",
       });
+      await navigator.serviceWorker.ready;
+
       const keyResponse = await fetch("/api/push/vapid");
-      if (!keyResponse.ok) throw new Error("key");
+      if (!keyResponse.ok) throw new Error("Couldn't load the push key.");
       const keyBody = (await keyResponse.json()) as { publicKey?: string };
-      if (!keyBody.publicKey) throw new Error("key");
+      if (!keyBody.publicKey) throw new Error("Couldn't load the push key.");
 
       let subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
@@ -77,19 +109,20 @@ export function NotifyToggle() {
         body: JSON.stringify(subscription),
       });
       if (!saved.ok) throw new Error("The server could not save this notification.");
+      await fetch("/api/push/prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ webPush: true }),
+      });
       setStatus("on");
     } catch (error) {
       setStatus("off");
       const detail = error instanceof Error ? error.message : "";
-      setMessage(
-        detail && detail !== "key"
-          ? detail
-          : "Couldn't turn on notifications in this browser.",
-      );
+      setMessage(detail || "Couldn't turn on browser push.");
     }
   }
 
-  async function disable() {
+  async function disableWebPush() {
     setStatus("working");
     setMessage(null);
     try {
@@ -105,43 +138,87 @@ export function NotifyToggle() {
       setStatus("off");
     } catch {
       setStatus("on");
-      setMessage("Couldn't turn notifications off.");
+      setMessage("Couldn't turn browser push off.");
+    }
+  }
+
+  async function sendTest() {
+    setTesting(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/push/test", { method: "POST" });
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        desktop?: boolean;
+        webPush?: number;
+        error?: string;
+      } | null;
+      if (!response.ok || !body?.ok) {
+        throw new Error(body?.error || "Test alert failed.");
+      }
+      setMessage(
+        body.desktop
+          ? "Test sent. Check the Windows notification area (bottom-right)."
+          : "Desktop alerts are off. Turn them on, then try again.",
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Test alert failed.");
+    } finally {
+      setTesting(false);
     }
   }
 
   if (status === "unknown") return null;
-  if (status === "unsupported") {
-    return (
-      <p className="mt-3 text-xs leading-5 text-muted">
-        This browser can&apos;t show background rate alerts.
-      </p>
-    );
-  }
 
-  const on = status === "on";
+  const webOn = status === "on";
 
   return (
-    <div className="mt-3">
+    <div className="mt-3 space-y-2">
       <button
         type="button"
-        onClick={() => void (on ? disable() : enable())}
-        disabled={status === "working" || status === "blocked"}
-        className="flex h-11 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold disabled:opacity-60"
+        onClick={() => void setDesktopEnabled(!desktop)}
+        className="flex h-11 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold"
       >
-        {status === "working"
-          ? "Working…"
-          : status === "blocked"
-            ? "Notifications blocked"
-            : on
-              ? "Notifications on"
-              : "Notify me of rate changes"}
+        {desktop ? "Desktop alerts on" : "Desktop alerts off"}
       </button>
-      <p className="mt-2 text-xs leading-5 text-muted">
-        {status === "blocked"
-          ? "Allow notifications for this site in the browser settings, then reload."
-          : "Each USD rate, the Binance SDG price, and each 1,000 SDG → LYD rate send their own alert when they rise or fall. The page can stay closed. Chrome or Edge must keep running, and this server must stay running. On iPhone, add the site to the Home Screen first."}
+
+      {status === "unsupported" ? (
+        <p className="text-xs leading-5 text-muted">
+          Browser push is unavailable here. Desktop alerts still work while this
+          server is running.
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void (webOn ? disableWebPush() : enableWebPush())}
+          disabled={status === "working" || status === "blocked"}
+          className="flex h-11 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold disabled:opacity-60"
+        >
+          {status === "working"
+            ? "Working…"
+            : status === "blocked"
+              ? "Browser push blocked"
+              : webOn
+                ? "Browser push on"
+                : "Also enable browser push"}
+        </button>
+      )}
+
+      <button
+        type="button"
+        onClick={() => void sendTest()}
+        disabled={testing}
+        className="flex h-11 w-full items-center justify-center rounded-2xl bg-action text-sm font-semibold text-on-action disabled:opacity-60"
+      >
+        {testing ? "Sending test…" : "Send test alert"}
+      </button>
+
+      <p className="text-xs leading-5 text-muted">
+        Desktop alerts come from this PC while <code className="text-[11px]">npm run dev</code>{" "}
+        (or start) is running. Browser push only works if that browser stays open in the
+        background. Rate checks run about once a minute.
       </p>
-      {message ? <p className="mt-1 text-xs text-danger">{message}</p> : null}
+      {message ? <p className="text-xs text-danger">{message}</p> : null}
     </div>
   );
 }

@@ -20,7 +20,7 @@ export type UsdQuote = {
 };
 
 export type SellQuote = {
-  /** Highest Binance P2P USDT sell price, SDG per 1 USDT. */
+  /** Highest tradeable Bank of Khartoum Binance P2P USDT sell price, SDG per 1 USDT. Restricted ads are skipped. */
   price: number;
 };
 

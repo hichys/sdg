@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Calculator } from "@/components/calculator";
 import { NotifyToggle } from "@/components/notify-toggle";
 import { CHANNELS, getChannel, type ChannelId } from "@/lib/channels";
 import { formatAmount, formatThousandSdg } from "@/lib/format";
@@ -8,8 +9,10 @@ import { buildReport } from "@/lib/report";
 import type { RatesResponse, Scenario } from "@/lib/types";
 
 const CHANNEL_STORAGE_KEY = "lyd-sdg-channel";
+const TAB_STORAGE_KEY = "lyd-sdg-tab";
 
 type Phase = "loading" | "ready" | "refreshing" | "failed";
+type Tab = "rates" | "calculate";
 
 function isRatesResponse(value: unknown): value is RatesResponse {
   if (!value || typeof value !== "object") return false;
@@ -28,6 +31,7 @@ export function RateBoard() {
   const [banner, setBanner] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [channel, setChannel] = useState<ChannelId>(CHANNELS[0].id);
+  const [tab, setTab] = useState<Tab>("rates");
   const hasData = useRef(false);
   const requestId = useRef(0);
 
@@ -61,12 +65,19 @@ export function RateBoard() {
 
   useEffect(() => {
     const initial = getChannel(localStorage.getItem(CHANNEL_STORAGE_KEY)).id;
+    const savedTab = localStorage.getItem(TAB_STORAGE_KEY);
     const timer = window.setTimeout(() => {
       setChannel(initial);
+      if (savedTab === "rates" || savedTab === "calculate") setTab(savedTab);
       void load(false, initial);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  function selectTab(next: Tab) {
+    setTab(next);
+    localStorage.setItem(TAB_STORAGE_KEY, next);
+  }
 
   function selectChannel(next: ChannelId) {
     if (next === channel) return;
@@ -162,6 +173,38 @@ export function RateBoard() {
               : "Refresh"}
           </button>
         <NotifyToggle />
+        <div
+          role="tablist"
+          aria-label="App sections"
+          className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-line bg-sunken p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            id="tab-rates"
+            aria-selected={tab === "rates"}
+            aria-controls="panel-rates"
+            onClick={() => selectTab("rates")}
+            className={`h-11 rounded-xl text-sm font-semibold ${
+              tab === "rates" ? "bg-card text-ink" : "text-muted"
+            }`}
+          >
+            Rates
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-calculate"
+            aria-selected={tab === "calculate"}
+            aria-controls="panel-calculate"
+            onClick={() => selectTab("calculate")}
+            className={`h-11 rounded-xl text-sm font-semibold ${
+              tab === "calculate" ? "bg-card text-ink" : "text-muted"
+            }`}
+          >
+            Calculate
+          </button>
+        </div>
       </header>
 
       {banner ? (
@@ -173,106 +216,127 @@ export function RateBoard() {
         </p>
       ) : null}
 
-      <main className="mt-6 flex-1 pb-32" aria-busy={busy}>
-        {showSkeleton ? (
-          <SkeletonGrid />
-        ) : data ? (
-          <div className={phase === "refreshing" ? "opacity-70" : undefined}>
-            <section className="grid gap-3 md:grid-cols-3">
-              <h2 className="sr-only">Source rates</h2>
-              {data.usd ? (
-                <SourceCard
-                  label="USD rate"
-                  value={formatAmount(data.usd.rate)}
-                  unit="LYD per 1 USD"
-                  detail={`${data.channel.label} · ${data.usd.postedAtLabel} · Tripoli`}
-                  badge={data.usd.updatedToday ? null : "not updated today"}
-                />
-              ) : (
-                <MissingCard
-                  label="USD rate"
-                  message={data.usdError ?? "Missing"}
-                />
-              )}
-              {data.usd ? (
-                <SourceCard
-                  label="USD rate with 2% commission"
-                  value={formatAmount(data.usd.withCommission)}
-                  unit="LYD per 1 USD"
-                  detail="2% added on the LYD to USD step"
-                />
-              ) : (
-                <MissingCard
-                  label="USD rate with 2% commission"
-                  message="Needs the USD rate"
-                />
-              )}
-              {data.sell ? (
-                <SourceCard
-                  label="Binance sell price"
-                  value={formatAmount(data.sell.price)}
-                  unit="SDG per 1 USDT"
-                  detail="Highest of the first 5 sell ads"
-                />
-              ) : (
-                <MissingCard
-                  label="Binance sell price"
-                  message={data.sellError ?? "Missing"}
-                />
-              )}
-            </section>
+      <main
+        className={`mt-6 flex-1 ${tab === "rates" ? "pb-32" : "pb-10"}`}
+        aria-busy={busy}
+      >
+        {tab === "rates" ? (
+          <div
+            role="tabpanel"
+            id="panel-rates"
+            aria-labelledby="tab-rates"
+          >
+            {showSkeleton ? (
+              <SkeletonGrid />
+            ) : data ? (
+              <div className={phase === "refreshing" ? "opacity-70" : undefined}>
+                <section className="grid gap-3 md:grid-cols-3">
+                  <h2 className="sr-only">Source rates</h2>
+                  {data.usd ? (
+                    <SourceCard
+                      label="USD rate"
+                      value={formatAmount(data.usd.rate)}
+                      unit="LYD per 1 USD"
+                      detail={`${data.channel.label} · ${data.usd.postedAtLabel} · Tripoli`}
+                      badge={data.usd.updatedToday ? null : "not updated today"}
+                    />
+                  ) : (
+                    <MissingCard
+                      label="USD rate"
+                      message={data.usdError ?? "Missing"}
+                    />
+                  )}
+                  {data.usd ? (
+                    <SourceCard
+                      label="USD rate with 2% commission"
+                      value={formatAmount(data.usd.withCommission)}
+                      unit="LYD per 1 USD"
+                      detail="2% added on the LYD to USD step"
+                    />
+                  ) : (
+                    <MissingCard
+                      label="USD rate with 2% commission"
+                      message="Needs the USD rate"
+                    />
+                  )}
+                  {data.sell ? (
+                    <SourceCard
+                      label="Binance sell price"
+                      value={formatAmount(data.sell.price)}
+                      unit="SDG per 1 USDT"
+                      detail="Highest Bank of Khartoum sell ad (Restricted skipped)"
+                    />
+                  ) : (
+                    <MissingCard
+                      label="Binance sell price"
+                      message={data.sellError ?? "Missing"}
+                    />
+                  )}
+                </section>
 
-            <section className="mt-8">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
-                Cross rates
-              </h2>
-              <p className="mt-1 text-sm text-muted">
-                SDG to LYD is always per 1,000 SDG.
-              </p>
-              {data.scenarios ? (
-                <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {data.scenarios.map((scenario) => (
-                    <ResultCard key={scenario.id} scenario={scenario} />
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-3 rounded-2xl border border-dashed border-line bg-card px-4 py-5 text-sm text-muted">
-                  Cross rates need both the USD rate and the Binance sell price.
+                <section className="mt-8">
+                  <h2 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+                    Cross rates
+                  </h2>
+                  <p className="mt-1 text-sm text-muted">
+                    SDG to LYD is always per 1,000 SDG.
+                  </p>
+                  {data.scenarios ? (
+                    <div className="mt-3 grid gap-3 md:grid-cols-2">
+                      {data.scenarios.map((scenario) => (
+                        <ResultCard key={scenario.id} scenario={scenario} />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 rounded-2xl border border-dashed border-line bg-card px-4 py-5 text-sm text-muted">
+                      Cross rates need both the USD rate and the Binance sell price.
+                    </p>
+                  )}
+                </section>
+
+                <p className="mt-8 text-xs leading-5 text-muted">
+                  From the{" "}
+                  <a
+                    className="underline decoration-line underline-offset-2"
+                    href={data.channel.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {data.channel.label}
+                  </a>{" "}
+                  channel and Binance P2P. Parallel-market figures, not a bank quote.
                 </p>
-              )}
-            </section>
-
-            <p className="mt-8 text-xs leading-5 text-muted">
-              From the{" "}
-              <a
-                className="underline decoration-line underline-offset-2"
-                href={data.channel.url}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {data.channel.label}
-              </a>{" "}
-              channel and Binance P2P. Parallel-market figures, not a bank quote.
-            </p>
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        ) : (
+          <div
+            role="tabpanel"
+            id="panel-calculate"
+            aria-labelledby="tab-calculate"
+          >
+            <Calculator data={data} />
+          </div>
+        )}
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-bg/90 backdrop-blur-md">
-        <div className="mx-auto w-full max-w-lg px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:max-w-3xl">
-          <button
-            type="button"
-            onClick={() => void copyReport()}
-            disabled={!data}
-            className="flex h-12 w-full items-center justify-center rounded-2xl border border-ink bg-ink text-base font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {copied ? "Copied" : "Copy report"}
-          </button>
-          <p className="sr-only" aria-live="polite">
-            {copied ? "Report copied" : ""}
-          </p>
+      {tab === "rates" ? (
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-bg/90 backdrop-blur-md">
+          <div className="mx-auto w-full max-w-lg px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:max-w-3xl">
+            <button
+              type="button"
+              onClick={() => void copyReport()}
+              disabled={!data}
+              className="flex h-12 w-full items-center justify-center rounded-2xl border border-ink bg-ink text-base font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {copied ? "Copied" : "Copy report"}
+            </button>
+            <p className="sr-only" aria-live="polite">
+              {copied ? "Report copied" : ""}
+            </p>
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }
