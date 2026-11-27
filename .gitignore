@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# notification keys and subscribers (created on the machine that sends alerts)
+/data
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

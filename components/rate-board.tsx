@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { NotifyToggle } from "@/components/notify-toggle";
 import { CHANNELS, getChannel, type ChannelId } from "@/lib/channels";
 import { formatAmount } from "@/lib/format";
 import { buildReport } from "@/lib/report";
@@ -159,7 +160,8 @@ export function RateBoard() {
             : phase === "loading" && !data
               ? "Loading…"
               : "Refresh"}
-        </button>
+          </button>
+        <NotifyToggle />
       </header>
 
       {banner ? (

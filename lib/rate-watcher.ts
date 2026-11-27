@@ -1,0 +1,92 @@
+import { readFile, mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { sendNotification } from "web-push";
+import { DEFAULT_CHANNEL } from "@/lib/channels";
+import { loadRates } from "@/lib/load-rates";
+import { listSubscriptions, removeSubscription } from "@/lib/push-store";
+import { rateChangeLines, rateSnapshot, type RateSnapshot } from "@/lib/rate-changes";
+import { configureWebPush } from "@/lib/vapid";
+
+const snapshotPath = path.join(process.cwd(), "data", "last-rates.json");
+const globalKey = "__lydSdgRateWatcher";
+
+type WatcherGlobal = typeof globalThis & {
+  [globalKey]?: boolean;
+};
+
+let checking = false;
+
+async function readSnapshot(): Promise<RateSnapshot | null> {
+  try {
+    const parsed = JSON.parse(await readFile(snapshotPath, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as RateSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSnapshot(snapshot: RateSnapshot): Promise<void> {
+  await mkdir(path.dirname(snapshotPath), { recursive: true });
+  await writeFile(snapshotPath, JSON.stringify(snapshot), "utf8");
+}
+
+export async function checkRatesAndNotify(): Promise<void> {
+  if (checking) return;
+  checking = true;
+  try {
+    const report = await loadRates(DEFAULT_CHANNEL.id);
+    const next = report.channels.map((channel) => ({
+      id: channel.id,
+      label: channel.label,
+      rate: channel.rate,
+    }));
+    const previous = await readSnapshot();
+    const snapshot = rateSnapshot(next);
+    await writeSnapshot(snapshot);
+    if (!previous) return;
+
+    const lines = rateChangeLines(previous, next);
+    if (lines.length === 0) return;
+
+    const subscriptions = await listSubscriptions();
+    if (subscriptions.length === 0) return;
+
+    await configureWebPush();
+    const payload = JSON.stringify({
+      title: "LYD rate updated",
+      body: lines.join("\n"),
+    });
+
+    await Promise.all(
+      subscriptions.map(async (subscription) => {
+        try {
+          await sendNotification(subscription, payload, { TTL: 60 * 60 });
+        } catch (error) {
+          const status = (error as { statusCode?: number }).statusCode;
+          if (status === 404 || status === 410) {
+            await removeSubscription(subscription.endpoint);
+          }
+        }
+      }),
+    );
+  } finally {
+    checking = false;
+  }
+}
+
+/** Poll while this Node process stays up. A closed browser tab can still be notified. */
+export function ensureRateWatcher(): void {
+  const scope = globalThis as WatcherGlobal;
+  if (scope[globalKey]) return;
+  scope[globalKey] = true;
+
+  const run = () => {
+    void checkRatesAndNotify().catch(() => {
+      // A failed check retries on the next minute. Don't crash the server.
+    });
+  };
+
+  setTimeout(run, 5_000);
+  setInterval(run, 60_000);
+}

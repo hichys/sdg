@@ -18,6 +18,11 @@ export const metadata: Metadata = {
   title: "LYD ⇄ SDG Rates",
   description:
     "Live Libya parallel-market dollar rate crossed with the Binance P2P USDT sell price in Sudanese pounds.",
+  appleWebApp: {
+    capable: true,
+    title: "LYD SDG",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport: Viewport = {
