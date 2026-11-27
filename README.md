@@ -19,7 +19,7 @@ Figures are rounded to 2 decimals with thousands separators. If one source fails
 
 **Copy report** puts the same figures on the clipboard as plain text for WhatsApp.
 
-**Notify me of rate changes** sends a browser notification when either channel’s USD rate changes. The page can stay closed. The `npm run dev` or `npm start` process has to keep running, and Chrome or Edge has to be open (the tab itself can be closed). On iPhone, add the site to the Home Screen and allow notifications. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
+**Notify me of rate changes** sends a separate browser notification for each price that changes: every channel’s USD rate, and the Binance SDG sell price. The page can stay closed. The `npm run dev` or `npm start` process has to keep running, and Chrome or Edge has to be open (the tab itself can be closed). On iPhone, add the site to the Home Screen and allow notifications. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
 
 No database, no accounts, and no environment variables.
 

@@ -1,5 +1,5 @@
 self.addEventListener("push", (event) => {
-  const fallback = { title: "LYD rate updated", body: "A channel rate changed." };
+  const fallback = { title: "Rate updated", body: "A tracked rate changed." };
   let payload = fallback;
   try {
     const parsed = event.data ? event.data.json() : null;

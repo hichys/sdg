@@ -4,7 +4,7 @@ import { sendNotification } from "web-push";
 import { DEFAULT_CHANNEL } from "@/lib/channels";
 import { loadRates } from "@/lib/load-rates";
 import { listSubscriptions, removeSubscription } from "@/lib/push-store";
-import { rateChangeLines, rateSnapshot, type RateSnapshot } from "@/lib/rate-changes";
+import { rateAlerts, rateSnapshot, type RatePoint, type RateSnapshot } from "@/lib/rate-changes";
 import { configureWebPush } from "@/lib/vapid";
 
 const snapshotPath = path.join(process.cwd(), "data", "last-rates.json");
@@ -36,40 +36,49 @@ export async function checkRatesAndNotify(): Promise<void> {
   checking = true;
   try {
     const report = await loadRates(DEFAULT_CHANNEL.id);
-    const next = report.channels.map((channel) => ({
-      id: channel.id,
-      label: channel.label,
-      rate: channel.rate,
-    }));
+    const next: RatePoint[] = [
+      ...report.channels.map((channel) => ({
+        id: channel.id,
+        label: channel.label,
+        rate: channel.rate,
+        title: "USD rate updated",
+        unit: "LYD",
+      })),
+      {
+        id: "sell",
+        label: "Binance sell",
+        rate: report.sell?.price ?? null,
+        title: "SDG price updated",
+        unit: "SDG",
+      },
+    ];
     const previous = await readSnapshot();
     const snapshot = rateSnapshot(next);
     await writeSnapshot(snapshot);
     if (!previous) return;
 
-    const lines = rateChangeLines(previous, next);
-    if (lines.length === 0) return;
+    const alerts = rateAlerts(previous, next);
+    if (alerts.length === 0) return;
 
     const subscriptions = await listSubscriptions();
     if (subscriptions.length === 0) return;
 
     await configureWebPush();
-    const payload = JSON.stringify({
-      title: "LYD rate updated",
-      body: lines.join("\n"),
-    });
-
-    await Promise.all(
-      subscriptions.map(async (subscription) => {
-        try {
-          await sendNotification(subscription, payload, { TTL: 60 * 60 });
-        } catch (error) {
-          const status = (error as { statusCode?: number }).statusCode;
-          if (status === 404 || status === 410) {
-            await removeSubscription(subscription.endpoint);
+    for (const alert of alerts) {
+      const payload = JSON.stringify(alert);
+      await Promise.all(
+        subscriptions.map(async (subscription) => {
+          try {
+            await sendNotification(subscription, payload, { TTL: 60 * 60 });
+          } catch (error) {
+            const status = (error as { statusCode?: number }).statusCode;
+            if (status === 404 || status === 410) {
+              await removeSubscription(subscription.endpoint);
+            }
           }
-        }
-      }),
-    );
+        }),
+      );
+    }
   } finally {
     checking = false;
   }
