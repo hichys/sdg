@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { buildScenarios, COMMISSION_FACTOR } from "@/lib/calc";
-import { getChannel, type ChannelId } from "@/lib/channels";
+import { CHANNELS, getChannel, type ChannelId } from "@/lib/channels";
 import { fetchSellQuote, fetchUsdQuote, SourceError } from "@/lib/sources";
 import { tripoliDateKey, tripoliLabel } from "@/lib/time";
 import type { RatesResponse, SellQuote, UsdQuote } from "@/lib/types";
@@ -36,18 +36,29 @@ export async function loadRates(
   now = new Date(),
 ): Promise<RatesResponse> {
   const channel = getChannel(channelId);
-  const [usdResult, sellResult] = await Promise.allSettled([
-    cachedUsd(channel.id),
+  const [sellResult, ...usdResults] = await Promise.allSettled([
     cachedSell(),
+    ...CHANNELS.map((item) => cachedUsd(item.id)),
   ]);
 
+  const channels = CHANNELS.map((item, index) => {
+    const result = usdResults[index];
+    return {
+      id: item.id,
+      label: item.label,
+      url: item.url,
+      rate: result?.status === "fulfilled" ? result.value.quote.rate : null,
+    };
+  });
+
+  const selected = usdResults[CHANNELS.findIndex((item) => item.id === channel.id)];
   let usd: UsdQuote | null = null;
-  if (usdResult.status === "fulfilled") {
-    const posted = new Date(usdResult.value.quote.postedAt);
+  if (selected?.status === "fulfilled") {
+    const posted = new Date(selected.value.quote.postedAt);
     usd = {
-      rate: usdResult.value.quote.rate,
-      withCommission: usdResult.value.quote.rate * COMMISSION_FACTOR,
-      postedAt: usdResult.value.quote.postedAt,
+      rate: selected.value.quote.rate,
+      withCommission: selected.value.quote.rate * COMMISSION_FACTOR,
+      postedAt: selected.value.quote.postedAt,
       postedAtLabel: tripoliLabel(posted),
       updatedToday: tripoliDateKey(posted) === tripoliDateKey(now),
     };
@@ -56,8 +67,8 @@ export async function loadRates(
   const sell: SellQuote | null =
     sellResult.status === "fulfilled" ? sellResult.value.quote : null;
 
-  const sampledAt = [usdResult, sellResult].flatMap((result) =>
-    result.status === "fulfilled" ? [new Date(result.value.asOf)] : [],
+  const sampledAt = [selected, sellResult].flatMap((result) =>
+    result?.status === "fulfilled" ? [new Date(result.value.asOf)] : [],
   );
   const fetchedAtDate =
     sampledAt.length > 0
@@ -67,11 +78,17 @@ export async function loadRates(
   return {
     fetchedAt: fetchedAtDate.toISOString(),
     fetchedAtLabel: tripoliLabel(fetchedAtDate),
-    channel: { id: channel.id, label: channel.label, url: channel.url },
+    channel: channels.find((item) => item.id === channel.id) ?? {
+      id: channel.id,
+      label: channel.label,
+      url: channel.url,
+      rate: usd?.rate ?? null,
+    },
+    channels,
     usd,
     usdError:
-      usdResult.status === "rejected"
-        ? errorMessage(usdResult.reason, `Could not read ${channel.label}.`)
+      selected?.status === "rejected"
+        ? errorMessage(selected.reason, `Could not read ${channel.label}.`)
         : null,
     sell,
     sellError:

@@ -2,6 +2,8 @@ export type ChannelInfo = {
   id: string;
   label: string;
   url: string;
+  /** LYD per 1 USD. Null when that channel could not be read. */
+  rate: number | null;
 };
 
 export type UsdQuote = {
@@ -38,6 +40,8 @@ export type RatesResponse = {
   fetchedAt: string;
   fetchedAtLabel: string;
   channel: ChannelInfo;
+  /** Every channel, with its own USD rate, for the switcher. */
+  channels: ChannelInfo[];
   usd: UsdQuote | null;
   usdError: string | null;
   sell: SellQuote | null;

@@ -16,6 +16,7 @@ function isRatesResponse(value: unknown): value is RatesResponse {
   return (
     typeof record.fetchedAtLabel === "string" &&
     typeof record.channel?.id === "string" &&
+    Array.isArray(record.channels) &&
     (record.scenarios === null || Array.isArray(record.scenarios))
   );
 }
@@ -124,18 +125,25 @@ export function RateBoard() {
         >
           {CHANNELS.map((item) => {
             const selected = item.id === channel;
+            const rate = data?.channels.find((entry) => entry.id === item.id)?.rate;
             return (
               <button
                 key={item.id}
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                aria-label={
+                  rate == null ? item.label : `${item.label}, ${formatAmount(rate)} LYD`
+                }
                 onClick={() => selectChannel(item.id)}
-                className={`flex h-11 items-center justify-center rounded-xl text-sm font-semibold ${
+                className={`flex h-12 items-center justify-between gap-1 rounded-xl px-2.5 text-sm font-semibold ${
                   selected ? "bg-card text-ink" : "text-muted"
                 }`}
               >
-                {item.label}
+                <span className="truncate">{item.label}</span>
+                <span className="shrink-0 tabular-nums text-green">
+                  {rate == null ? "–" : formatAmount(rate)}
+                </span>
               </button>
             );
           })}
