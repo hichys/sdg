@@ -21,7 +21,10 @@ Most figures are rounded to 2 decimals with thousands separators. The `1,000 SDG
 
 **Copy report** puts the same figures on the clipboard as plain text for WhatsApp.
 
-**Notifications** live on `/alerts`, opened from the upper-right ☰ menu. Desktop alerts (default on) show a Windows toast when a `1,000 SDG → LYD` rate moves by **0.01 or more** (for example 0.889 → 0.899 or 0.879). Smaller moves are ignored until the total change from the last alert reaches 0.01. The `npm run dev` or `npm start` process has to keep running. Optional browser push still needs that browser open in the background. Vercel’s servers sleep between requests, so this alert loop does not keep running there.
+**Notifications** live on `/alerts`, opened from the upper-right ☰ menu. Alerts fire when a `1,000 SDG → LYD` rate moves by **0.01 or more** (for example 0.889 → 0.899 or 0.879).
+
+- **Browser rate alerts** work on Vercel: the open tab (or installed app) polls `/api/rates` about once a minute and shows a browser notification. Keep the site open.
+- **Desktop toasts** work only with a local `npm run dev` / `npm start` process on your PC. Vercel functions sleep between requests and cannot write alert state to disk, so server-side push is not used there.
 
 No database, no accounts, and no environment variables.
 

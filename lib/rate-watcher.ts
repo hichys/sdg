@@ -1,6 +1,7 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { sendNotification } from "web-push";
+import { THOUSAND_SDG_MIN_DELTA } from "@/lib/alert-constants";
 import { getAlertPrefs } from "@/lib/alert-prefs";
 import { DEFAULT_CHANNEL } from "@/lib/channels";
 import { loadRates } from "@/lib/load-rates";
@@ -12,10 +13,8 @@ import {
   type RatePoint,
   type RateSnapshot,
 } from "@/lib/rate-changes";
+import { isServerlessHost } from "@/lib/runtime-env";
 import { configureWebPush } from "@/lib/vapid";
-
-/** Alert only when 1,000 SDG → LYD moves by at least this much. */
-const THOUSAND_SDG_MIN_DELTA = 0.01;
 
 const snapshotPath = path.join(process.cwd(), "data", "last-rates.json");
 const globalKey = "__lydSdgRateWatcher";
@@ -151,8 +150,9 @@ export async function sendTestAlert(): Promise<{ desktop: boolean; webPush: numb
   return { desktop, webPush };
 }
 
-/** Poll while this Node process stays up. */
+/** Poll while this Node process stays up. No-op on Vercel. */
 export function ensureRateWatcher(): void {
+  if (isServerlessHost()) return;
   const scope = globalThis as WatcherGlobal;
   if (scope[globalKey]) return;
   scope[globalKey] = true;

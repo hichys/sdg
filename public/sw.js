@@ -19,6 +19,20 @@ self.addEventListener("push", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.type !== "show-alert") return;
+  const title = typeof data.title === "string" ? data.title : "Rate updated";
+  const body = typeof data.body === "string" ? data.body : "A tracked rate changed.";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: "/icon.svg",
+      data: { url: "/" },
+    }),
+  );
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = event.notification.data?.url || "/";

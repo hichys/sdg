@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Outfit } from "next/font/google";
+import { RateAlertPoller } from "@/components/rate-alert-poller";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -40,6 +41,7 @@ export default function RootLayout({
   return (
     <html lang="en" dir="ltr" className={`${outfit.variable} ${fraunces.variable}`}>
       <body className="min-h-dvh bg-bg font-sans text-ink antialiased">
+        <RateAlertPoller />
         {children}
       </body>
     </html>
