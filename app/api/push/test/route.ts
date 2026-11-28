@@ -1,17 +1,18 @@
+import { hasDurableStore } from "@/lib/redis";
 import { isServerlessHost } from "@/lib/runtime-env";
 import { ensureRateWatcher, sendTestAlert } from "@/lib/rate-watcher";
 
 export const runtime = "nodejs";
 
 export async function POST() {
-  if (isServerlessHost()) {
+  if (isServerlessHost() && !hasDurableStore()) {
     return Response.json(
       {
         ok: false,
         desktop: false,
         webPush: 0,
         error:
-          "Desktop test alerts need the local Node server. Use Send test alert in the browser on this page.",
+          "Configure Upstash Redis and VAPID keys for server test alerts on Vercel, or use a browser test notification.",
       },
       { status: 503 },
     );

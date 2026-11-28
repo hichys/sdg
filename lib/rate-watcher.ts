@@ -1,5 +1,3 @@
-import { readFile, mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { sendNotification } from "web-push";
 import { THOUSAND_SDG_MIN_DELTA } from "@/lib/alert-constants";
 import { getAlertPrefs } from "@/lib/alert-prefs";
@@ -11,12 +9,11 @@ import {
   applyRateAlerts,
   type RateAlert,
   type RatePoint,
-  type RateSnapshot,
 } from "@/lib/rate-changes";
+import { readRateSnapshot, writeRateSnapshot } from "@/lib/rate-snapshot-store";
 import { isServerlessHost } from "@/lib/runtime-env";
 import { configureWebPush } from "@/lib/vapid";
 
-const snapshotPath = path.join(process.cwd(), "data", "last-rates.json");
 const globalKey = "__lydSdgRateWatcher";
 
 type WatcherGlobal = typeof globalThis & {
@@ -24,21 +21,6 @@ type WatcherGlobal = typeof globalThis & {
 };
 
 let checking = false;
-
-async function readSnapshot(): Promise<RateSnapshot | null> {
-  try {
-    const parsed = JSON.parse(await readFile(snapshotPath, "utf8")) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    return parsed as RateSnapshot;
-  } catch {
-    return null;
-  }
-}
-
-async function writeSnapshot(snapshot: RateSnapshot): Promise<void> {
-  await mkdir(path.dirname(snapshotPath), { recursive: true });
-  await writeFile(snapshotPath, JSON.stringify(snapshot), "utf8");
-}
 
 /** Only the 1,000 SDG → LYD cross rates, with a ±0.01 alert threshold. */
 function buildPoints(report: Awaited<ReturnType<typeof loadRates>>): RatePoint[] {
@@ -58,14 +40,11 @@ async function deliverAlerts(alerts: RateAlert[]): Promise<void> {
 
   const prefs = await getAlertPrefs();
   const combined: RateAlert = {
-    title:
-      alerts.length === 1
-        ? alerts[0].title
-        : "1,000 SDG rates moved",
+    title: alerts.length === 1 ? alerts[0].title : "1,000 SDG rates moved",
     body: alerts.map((alert) => alert.body).join("\n"),
   };
 
-  if (prefs.desktop) {
+  if (prefs.desktop && !isServerlessHost()) {
     try {
       await showLocalNotification(combined);
     } catch {
@@ -94,18 +73,22 @@ async function deliverAlerts(alerts: RateAlert[]): Promise<void> {
   );
 }
 
-export async function checkRatesAndNotify(): Promise<void> {
-  if (checking) return;
+export async function checkRatesAndNotify(): Promise<{
+  checked: boolean;
+  alertCount: number;
+}> {
+  if (checking) return { checked: false, alertCount: 0 };
   checking = true;
   try {
     const report = await loadRates(DEFAULT_CHANNEL.id);
     const next = buildPoints(report);
-    if (next.length === 0) return;
+    if (next.length === 0) return { checked: true, alertCount: 0 };
 
-    const previous = await readSnapshot();
+    const previous = await readRateSnapshot();
     const { alerts, baseline } = applyRateAlerts(previous, next);
-    await writeSnapshot(baseline);
+    await writeRateSnapshot(baseline);
     await deliverAlerts(alerts);
+    return { checked: true, alertCount: alerts.length };
   } finally {
     checking = false;
   }
@@ -116,11 +99,11 @@ export async function sendTestAlert(): Promise<{ desktop: boolean; webPush: numb
   const prefs = await getAlertPrefs();
   const alert: RateAlert = {
     title: "LYD SDG test alert",
-    body: "Desktop alerts are working. A 1,000 SDG move of 0.01+ will notify like this.",
+    body: "Alerts are working. A 1,000 SDG move of 0.01+ will notify like this.",
   };
 
   let desktop = false;
-  if (prefs.desktop) {
+  if (prefs.desktop && !isServerlessHost()) {
     await showLocalNotification(alert);
     desktop = true;
   }
@@ -150,7 +133,7 @@ export async function sendTestAlert(): Promise<{ desktop: boolean; webPush: numb
   return { desktop, webPush };
 }
 
-/** Poll while this Node process stays up. No-op on Vercel. */
+/** Poll while this Node process stays up. No-op on Vercel (use Cron instead). */
 export function ensureRateWatcher(): void {
   if (isServerlessHost()) return;
   const scope = globalThis as WatcherGlobal;

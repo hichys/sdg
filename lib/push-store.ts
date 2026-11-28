@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isServerlessHost } from "@/lib/runtime-env";
+import { getRedis, hasDurableStore, redisKeys } from "@/lib/redis";
 
 export type PushSubscriptionRecord = {
   endpoint: string;
@@ -19,16 +19,6 @@ export class PushStoreError extends Error {
 
 const filePath = path.join(process.cwd(), "data", "subscriptions.json");
 
-async function readAll(): Promise<PushSubscriptionRecord[]> {
-  try {
-    const parsed = JSON.parse(await readFile(filePath, "utf8")) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isRecord);
-  } catch {
-    return [];
-  }
-}
-
 function isRecord(value: unknown): value is PushSubscriptionRecord {
   if (!value || typeof value !== "object") return false;
   const record = value as Partial<PushSubscriptionRecord>;
@@ -40,37 +30,66 @@ function isRecord(value: unknown): value is PushSubscriptionRecord {
   );
 }
 
-async function writeAll(subscriptions: PushSubscriptionRecord[]): Promise<void> {
-  if (isServerlessHost()) {
-    throw new PushStoreError(
-      "Push subscriptions cannot be stored on Vercel. Use browser rate alerts instead.",
-    );
+async function readFileAll(): Promise<PushSubscriptionRecord[]> {
+  try {
+    const parsed = JSON.parse(await readFile(filePath, "utf8")) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isRecord);
+  } catch {
+    return [];
   }
+}
+
+async function writeFileAll(subscriptions: PushSubscriptionRecord[]): Promise<void> {
   try {
     await mkdir(path.dirname(filePath), { recursive: true });
     await writeFile(filePath, JSON.stringify(subscriptions), "utf8");
   } catch {
     throw new PushStoreError(
-      "Could not save push subscriptions on this host. Use browser rate alerts instead.",
+      "Could not save push subscriptions. Configure Upstash Redis, or run locally.",
     );
   }
 }
 
 export async function listSubscriptions(): Promise<PushSubscriptionRecord[]> {
-  if (isServerlessHost()) return [];
-  return readAll();
+  const redis = getRedis();
+  if (redis) {
+    const parsed = await redis.get<PushSubscriptionRecord[]>(redisKeys.subscriptions);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isRecord);
+  }
+  if (!hasDurableStore()) return [];
+  return readFileAll();
 }
 
 export async function saveSubscription(subscription: PushSubscriptionRecord): Promise<void> {
   if (!isRecord(subscription)) return;
-  const all = await readAll();
+  if (!hasDurableStore()) {
+    throw new PushStoreError(
+      "Push storage is not configured. Add Upstash Redis env vars on Vercel.",
+    );
+  }
+
+  const all = await listSubscriptions();
   const next = all.filter((item) => item.endpoint !== subscription.endpoint);
   next.push(subscription);
-  await writeAll(next.slice(-50));
+  const trimmed = next.slice(-50);
+
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(redisKeys.subscriptions, trimmed);
+    return;
+  }
+  await writeFileAll(trimmed);
 }
 
 export async function removeSubscription(endpoint: string): Promise<void> {
-  if (isServerlessHost()) return;
-  const all = await readAll();
-  await writeAll(all.filter((item) => item.endpoint !== endpoint));
+  if (!hasDurableStore()) return;
+  const next = (await listSubscriptions()).filter((item) => item.endpoint !== endpoint);
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(redisKeys.subscriptions, next);
+    return;
+  }
+  await writeFileAll(next);
 }
