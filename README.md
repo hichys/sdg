@@ -40,7 +40,26 @@ Open [http://localhost:3000](http://localhost:3000).
 
 `npm run build` then `npm start` runs the production server. In development the 60-second cache is not applied the same way as on Vercel; production caches a successful response for 60 seconds.
 
-Desktop shell: see the `tauri` branch.
+## Desktop (Tauri) — `tauri` branch
+
+This branch adds a Windows desktop shell. The Vercel web app is unchanged on `master` (`npm run build` / deploy still works the same).
+
+Requires [Rust](https://rustup.rs/) and WebView2 (usually already on Windows 10/11).
+
+```bash
+npm install
+npm run tauri:dev
+```
+
+That starts Next.js on port **1420** and opens a native window (so it won’t clash with a normal `npm run dev` on 3000). Rate checks run every minute in the Node process (no Vercel Cron). Desktop toasts work from ☰ → Notifications.
+
+Packaged installer (needs Node on PATH for the bundled Next server):
+
+```bash
+npm run tauri:build
+```
+
+Installers land under `src-tauri/target/release/bundle/`.
 
 ## Deploy on Vercel
 
