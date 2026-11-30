@@ -5,83 +5,140 @@ export const runtime = "nodejs";
 export const maxDuration = 15;
 
 function webhookSecret(): string | null {
-  return process.env.FULUS_WEBHOOK_SECRET?.trim() || null;
+  const value = process.env.FULUS_WEBHOOK_SECRET?.trim();
+  return value || null;
 }
 
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   if (left.length !== right.length) return false;
-  return timingSafeEqual(left, right);
+  try {
+    return timingSafeEqual(left, right);
+  } catch {
+    return false;
+  }
 }
 
-/** Normalize signature headers: raw hex/base64 or `sha256=…` / `v1,…`. */
-function normalizeSignature(value: string): string[] {
-  const trimmed = value.trim();
-  const out = new Set<string>([trimmed]);
-  const withoutAlgo = trimmed.replace(/^(sha256|sha1)=/i, "");
-  out.add(withoutAlgo);
-  for (const part of trimmed.split(",")) {
-    const piece = part.trim().replace(/^(sha256|sha1|v1)=/i, "");
-    if (piece) out.add(piece);
+function header(request: Request, name: string): string | null {
+  // Request.headers is case-insensitive; keep a helper for clarity.
+  return request.headers.get(name);
+}
+
+/** Collect every plausible signature header value Fulus might send. */
+function collectSignatureValues(request: Request): string[] {
+  const names = [
+    "signature", // Spatie / many Laravel webhook packages
+    "x-signature",
+    "x-fulus-signature",
+    "x-webhook-signature",
+    "x-hub-signature-256",
+    "x-hub-signature",
+    "webhook-signature",
+    "x-svix-signature",
+  ];
+  const out = new Set<string>();
+  for (const name of names) {
+    const value = header(request, name);
+    if (!value) continue;
+    const trimmed = value.trim();
+    out.add(trimmed);
+    out.add(trimmed.replace(/^(sha256|sha1)=/i, ""));
+    for (const part of trimmed.split(/[,\s]+/)) {
+      const piece = part.trim().replace(/^(sha256|sha1|v1|v0)=/i, "");
+      if (piece) out.add(piece);
+    }
   }
   return [...out];
 }
 
-function signatureHeaders(request: Request): string[] {
+function presentAuthHeaderNames(request: Request): string[] {
   const names = [
+    "authorization",
+    "signature",
+    "x-signature",
     "x-fulus-signature",
     "x-webhook-signature",
-    "x-signature",
     "x-hub-signature-256",
     "x-hub-signature",
     "webhook-signature",
+    "x-svix-signature",
+    "x-fulus-secret",
+    "x-webhook-secret",
+    "x-timestamp",
+    "x-fulus-timestamp",
+    "webhook-timestamp",
   ];
-  const values: string[] = [];
-  for (const name of names) {
-    const value = request.headers.get(name);
-    if (value) values.push(...normalizeSignature(value));
-  }
-  return values;
+  return names.filter((name) => Boolean(header(request, name)));
 }
 
-function hmacHex(secret: string, rawBody: string, algo: "sha256" | "sha1"): string {
-  return createHmac(algo, secret).update(rawBody, "utf8").digest("hex");
+function hmacHex(secret: string, payload: string, algo: "sha256" | "sha1"): string {
+  return createHmac(algo, secret).update(payload, "utf8").digest("hex");
 }
 
 function hmacBase64(
   secret: string,
-  rawBody: string,
+  payload: string,
   algo: "sha256" | "sha1",
 ): string {
-  return createHmac(algo, secret).update(rawBody, "utf8").digest("base64");
+  return createHmac(algo, secret).update(payload, "utf8").digest("base64");
+}
+
+function candidatePayloads(request: Request, rawBody: string): string[] {
+  const payloads = new Set<string>([rawBody]);
+  const timestamps = [
+    header(request, "x-timestamp"),
+    header(request, "x-fulus-timestamp"),
+    header(request, "webhook-timestamp"),
+    header(request, "x-svix-timestamp"),
+  ].filter(Boolean) as string[];
+
+  for (const ts of timestamps) {
+    payloads.add(`${ts}.${rawBody}`);
+    payloads.add(`${ts}:${rawBody}`);
+  }
+
+  // Stripe-style signature header may embed t=
+  const stripeLike =
+    header(request, "x-signature") ||
+    header(request, "signature") ||
+    header(request, "webhook-signature");
+  if (stripeLike) {
+    const match = stripeLike.match(/(?:^|,)\s*t=(\d+)/);
+    if (match?.[1]) {
+      payloads.add(`${match[1]}.${rawBody}`);
+    }
+  }
+
+  return [...payloads];
 }
 
 function verifySigningSecret(request: Request, rawBody: string): boolean {
   const secret = webhookSecret();
   if (!secret) return false;
 
-  // Shared-secret style (manual tests / some dashboards)
-  const auth = request.headers.get("authorization");
+  const auth = header(request, "authorization");
   if (auth === `Bearer ${secret}`) return true;
+  if (auth === secret) return true;
+
   const custom =
-    request.headers.get("x-fulus-secret") ||
-    request.headers.get("x-webhook-secret");
+    header(request, "x-fulus-secret") || header(request, "x-webhook-secret");
   if (custom && safeEqual(custom, secret)) return true;
 
-  // HMAC signing secret (Fulus dashboard label)
-  const provided = signatureHeaders(request);
+  const provided = collectSignatureValues(request);
   if (provided.length === 0) return false;
 
-  const candidates = [
-    hmacHex(secret, rawBody, "sha256"),
-    hmacBase64(secret, rawBody, "sha256"),
-    hmacHex(secret, rawBody, "sha1"),
-    hmacBase64(secret, rawBody, "sha1"),
-  ];
+  const expected = new Set<string>();
+  for (const payload of candidatePayloads(request, rawBody)) {
+    expected.add(hmacHex(secret, payload, "sha256"));
+    expected.add(hmacBase64(secret, payload, "sha256"));
+    expected.add(hmacHex(secret, payload, "sha1"));
+    expected.add(hmacBase64(secret, payload, "sha1"));
+    expected.add(`sha256=${hmacHex(secret, payload, "sha256")}`);
+  }
 
   return provided.some((got) =>
-    candidates.some((expected) => safeEqual(got, expected)),
+    [...expected].some((want) => safeEqual(got, want)),
   );
 }
 
@@ -102,9 +159,21 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   const rawBody = await request.text();
+  const secretConfigured = Boolean(webhookSecret());
+  const headersSeen = presentAuthHeaderNames(request);
 
   if (!verifySigningSecret(request, rawBody)) {
-    return Response.json({ error: "Unauthorized." }, { status: 401 });
+    return Response.json(
+      {
+        error: "Unauthorized.",
+        configured: secretConfigured,
+        headersSeen,
+        hint: secretConfigured
+          ? "Signature did not match FULUS_WEBHOOK_SECRET. Re-copy the Signing Secret from Fulus into Vercel (no quotes) and redeploy."
+          : "FULUS_WEBHOOK_SECRET is missing on Vercel.",
+      },
+      { status: 401 },
+    );
   }
 
   let body: unknown;
@@ -121,6 +190,10 @@ export async function POST(request: Request) {
         ok: false,
         error:
           "No USD rate in payload. Send currency/rate/timestamp (or data: { … }).",
+        receivedKeys:
+          body && typeof body === "object" && !Array.isArray(body)
+            ? Object.keys(body as object)
+            : typeof body,
       },
       { status: 422 },
     );
