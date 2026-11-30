@@ -23,10 +23,9 @@ Most figures are rounded to 2 decimals with thousands separators. The `1,000 SDG
 
 **Notifications** live on `/alerts`, opened from the upper-right ☰ menu. Alerts fire when a `1,000 SDG → LYD` rate moves by **0.01 or more** (for example 0.889 → 0.899 or 0.879).
 
-- **Browser rate alerts** work on Vercel: the open tab (or installed app) polls `/api/rates` about once a minute and shows a browser notification. Keep the site open.
-- **Desktop toasts** work only with a local `npm run dev` / `npm start` process on your PC. Vercel functions sleep between requests and cannot write alert state to disk, so server-side push is not used there.
-
-No database, no accounts, and no environment variables.
+- **Background push** (recommended on Vercel): Upstash Redis stores subscriptions + last rates; Vercel Cron calls `/api/cron/check-rates` and Web Push notifies even with the tab closed.
+- **Tab alerts**: the open tab polls `/api/rates` about once a minute (fallback / no Redis).
+- **Desktop toasts**: local `npm run dev` / `npm start` only.
 
 ## Run locally
 
@@ -41,17 +40,54 @@ Open [http://localhost:3000](http://localhost:3000).
 
 `npm run build` then `npm start` runs the production server. In development the 60-second cache is not applied the same way as on Vercel; production caches a successful response for 60 seconds.
 
+## Desktop (Tauri) — `tauri` branch
+
+This branch adds a Windows desktop shell. The Vercel web app is unchanged on `master` (`npm run build` / deploy still works the same).
+
+Requires [Rust](https://rustup.rs/) and WebView2 (usually already on Windows 10/11).
+
+```bash
+npm install
+npm run tauri:dev
+```
+
+That starts Next.js on port **1420** and opens a native window (so it won’t clash with a normal `npm run dev` on 3000). Rate checks run every minute in the Node process (no Vercel Cron). Desktop toasts work from ☰ → Notifications.
+
+Packaged installer (needs Node on PATH for the bundled Next server):
+
+```bash
+npm run tauri:build
+```
+
+Installers land under `src-tauri/target/release/bundle/`.
+
 ## Deploy on Vercel
 
 1. Push this folder to a Git host, or run `npx vercel` from the project root.
-2. Import the repo in the Vercel dashboard. Framework preset: **Next.js**. Leave environment variables empty.
-3. Deploy.
+2. Import the repo in the Vercel dashboard. Framework preset: **Next.js**.
+3. Create a free [Upstash Redis](https://upstash.com/) database and copy the REST URL + token into Vercel env:
+   - `UPSTASH_REDIS_REST_URL`
+   - `UPSTASH_REDIS_REST_TOKEN`
+4. Generate VAPID keys (`npx web-push generate-vapid-keys`) and set:
+   - `VAPID_PUBLIC_KEY`
+   - `VAPID_PRIVATE_KEY`
+5. Set a random `CRON_SECRET` (Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`).
+6. Deploy.
 
-`vercel.json` sets the function region to **Frankfurt** (`fra1`). Binance blocks requests from US addresses, and Vercel’s default region is Washington, D.C. (`iad1`). Hobby projects can use a single region, so `fra1` is valid there.
+`vercel.json` pins **Frankfurt** (`fra1`) and a daily cron on `/api/cron/check-rates` (`0 12 * * *`, noon UTC — Hobby limit). Binance blocks many US IPs, so `fra1` matters.
 
-The route also exports `preferredRegion = "fra1"`. Next.js 16 warns that this export is deprecated and Vercel no longer treats region codes on it as the function region. The `regions` field in `vercel.json` is the setting that actually places the function in Frankfurt. If a deploy ever rejects `preferredRegion`, delete that one line — `vercel.json` still pins `fra1`.
+**Cron note:** For more frequent checks on Hobby, point an external cron (for example cron-job.org) at:
+
+`GET https://your-app.vercel.app/api/cron/check-rates`  
+Header: `Authorization: Bearer <CRON_SECRET>`
+
+On Pro, the built-in `* * * * *` schedule is enough.
+
+After deploy, open ☰ → **Notifications** → **Turn on background push**.
 
 `app/api/rates/route.ts` exports `revalidate = 60`, so a successful report is reused for 60 seconds. A failed source is not cached, and Refresh can try it again immediately.
+
+See `.env.example` for the full variable list.
 
 ## Calculations
 

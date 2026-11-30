@@ -11,11 +11,31 @@ import {
 import type { RatesResponse } from "@/lib/types";
 
 type BrowserStatus = "unknown" | "off" | "on" | "blocked" | "unsupported" | "working";
+type PushStatus = "unknown" | "off" | "on" | "blocked" | "unsupported" | "working" | "unavailable";
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) {
+    output[index] = raw.charCodeAt(index);
+  }
+  return output;
+}
+
+async function currentSubscription(): Promise<PushSubscription | null> {
+  if (!("serviceWorker" in navigator)) return null;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  return (await registration?.pushManager.getSubscription()) ?? null;
+}
 
 export function NotifyToggle() {
   const [browserStatus, setBrowserStatus] = useState<BrowserStatus>("unknown");
+  const [pushStatus, setPushStatus] = useState<PushStatus>("unknown");
   const [desktop, setDesktop] = useState(false);
   const [desktopAvailable, setDesktopAvailable] = useState(false);
+  const [pushAvailable, setPushAvailable] = useState(false);
   const [serverless, setServerless] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -31,30 +51,50 @@ export function NotifyToggle() {
           const prefs = (await prefsResponse.json()) as {
             desktop?: boolean;
             desktopAvailable?: boolean;
+            pushAvailable?: boolean;
             serverless?: boolean;
           };
           if (!cancelled) {
             setServerless(prefs.serverless === true);
             setDesktopAvailable(prefs.desktopAvailable === true);
+            setPushAvailable(prefs.pushAvailable === true);
             setDesktop(prefs.desktopAvailable === true && prefs.desktop !== false);
           }
         }
       } catch {
         if (!cancelled) {
           setDesktopAvailable(false);
+          setPushAvailable(false);
           setDesktop(false);
         }
       }
 
       if (!("Notification" in window)) {
-        if (!cancelled) setBrowserStatus("unsupported");
+        if (!cancelled) {
+          setBrowserStatus("unsupported");
+          setPushStatus("unsupported");
+        }
         return;
       }
       if (Notification.permission === "denied") {
-        if (!cancelled) setBrowserStatus("blocked");
+        if (!cancelled) {
+          setBrowserStatus("blocked");
+          setPushStatus("blocked");
+        }
         return;
       }
+
       if (!cancelled) setBrowserStatus(local.browser ? "on" : "off");
+
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        if (!cancelled) setPushStatus("unsupported");
+        return;
+      }
+
+      const subscription = await currentSubscription();
+      if (!cancelled) {
+        setPushStatus(subscription ? "on" : "off");
+      }
     })();
     return () => {
       cancelled = true;
@@ -72,8 +112,13 @@ export function NotifyToggle() {
         body: JSON.stringify({ desktop: next }),
       });
       if (!response.ok) throw new Error("prefs");
-      const body = (await response.json()) as { desktopAvailable?: boolean; desktop?: boolean };
+      const body = (await response.json()) as {
+        desktopAvailable?: boolean;
+        desktop?: boolean;
+        pushAvailable?: boolean;
+      };
       setDesktopAvailable(body.desktopAvailable === true);
+      setPushAvailable(body.pushAvailable === true);
       setDesktop(body.desktopAvailable === true && body.desktop !== false);
     } catch {
       setDesktop(!next);
@@ -104,7 +149,6 @@ export function NotifyToggle() {
         await navigator.serviceWorker.ready;
       }
 
-      // Seed baseline so the current rate does not immediately notify.
       writeClientBaseline({});
       const ratesResponse = await fetch("/api/rates", { cache: "no-store" });
       if (ratesResponse.ok) {
@@ -115,7 +159,7 @@ export function NotifyToggle() {
 
       writeClientAlertPrefs({ browser: true });
       setBrowserStatus("on");
-      setMessage("Browser rate alerts on. Keep this site open in a tab or as an installed app.");
+      setMessage("Tab alerts on. Keep this site open for in-browser checks.");
     } catch (error) {
       writeClientAlertPrefs({ browser: false });
       setBrowserStatus("off");
@@ -129,19 +173,105 @@ export function NotifyToggle() {
     setMessage(null);
   }
 
+  async function enableServerPush() {
+    if (!pushAvailable) {
+      setPushStatus("unavailable");
+      setMessage("Add Upstash Redis and VAPID keys on Vercel first.");
+      return;
+    }
+
+    setPushStatus("working");
+    setMessage(null);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushStatus(permission === "denied" ? "blocked" : "off");
+        return;
+      }
+
+      const registration = await navigator.serviceWorker.register("/sw.js", {
+        scope: "/",
+        updateViaCache: "none",
+      });
+      await navigator.serviceWorker.ready;
+
+      const keyResponse = await fetch("/api/push/vapid");
+      if (!keyResponse.ok) {
+        throw new Error("Couldn't load VAPID keys. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.");
+      }
+      const keyBody = (await keyResponse.json()) as { publicKey?: string };
+      if (!keyBody.publicKey) throw new Error("Couldn't load VAPID keys.");
+
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyBody.publicKey) as BufferSource,
+        });
+      }
+
+      const saved = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription),
+      });
+      const savedBody = (await saved.json().catch(() => null)) as { error?: string } | null;
+      if (!saved.ok) {
+        throw new Error(savedBody?.error || "The server could not save this subscription.");
+      }
+
+      await fetch("/api/push/prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ webPush: true }),
+      });
+
+      setPushStatus("on");
+      setMessage("Background push on. Cron can alert even when this tab is closed.");
+    } catch (error) {
+      setPushStatus("off");
+      setMessage(error instanceof Error ? error.message : "Couldn't enable background push.");
+    }
+  }
+
+  async function disableServerPush() {
+    setPushStatus("working");
+    setMessage(null);
+    try {
+      const subscription = await currentSubscription();
+      if (subscription) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        });
+        await subscription.unsubscribe();
+      }
+      setPushStatus("off");
+    } catch {
+      setPushStatus("on");
+      setMessage("Couldn't turn background push off.");
+    }
+  }
+
   async function sendTest() {
     setTesting(true);
     setMessage(null);
     try {
-      if (desktopAvailable && desktop) {
+      if (pushAvailable || desktopAvailable) {
         const response = await fetch("/api/push/test", { method: "POST" });
         const body = (await response.json().catch(() => null)) as {
           ok?: boolean;
           desktop?: boolean;
+          webPush?: number;
           error?: string;
         } | null;
-        if (response.ok && body?.ok && body.desktop) {
-          setMessage("Test sent. Check the Windows notification area (bottom-right).");
+        if (response.ok && body?.ok && ((body.webPush ?? 0) > 0 || body.desktop)) {
+          setMessage(
+            body.desktop
+              ? "Test sent. Check the Windows notification area."
+              : "Test push sent. Check your browser notifications.",
+          );
           return;
         }
       }
@@ -173,14 +303,37 @@ export function NotifyToggle() {
     }
   }
 
-  if (browserStatus === "unknown") {
+  if (browserStatus === "unknown" || pushStatus === "unknown") {
     return <p className="text-sm text-muted">Loading alert settings…</p>;
   }
 
   const browserOn = browserStatus === "on";
+  const pushOn = pushStatus === "on";
 
   return (
     <div className="space-y-3">
+      {pushAvailable ? (
+        <button
+          type="button"
+          onClick={() => void (pushOn ? disableServerPush() : enableServerPush())}
+          disabled={pushStatus === "working" || pushStatus === "blocked"}
+          className="flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-card text-sm font-semibold disabled:opacity-60"
+        >
+          {pushStatus === "working"
+            ? "Working…"
+            : pushStatus === "blocked"
+              ? "Background push blocked"
+              : pushOn
+                ? "Background push on"
+                : "Turn on background push"}
+        </button>
+      ) : (
+        <p className="rounded-2xl border border-dashed border-line bg-sunken px-4 py-3 text-xs leading-5 text-muted">
+          Background push needs Upstash Redis + VAPID keys on Vercel. Until then, use tab
+          alerts below.
+        </p>
+      )}
+
       {browserStatus === "unsupported" ? (
         <p className="text-xs leading-5 text-muted">
           This browser cannot show notifications.
@@ -195,10 +348,10 @@ export function NotifyToggle() {
           {browserStatus === "working"
             ? "Working…"
             : browserStatus === "blocked"
-              ? "Browser alerts blocked"
+              ? "Tab alerts blocked"
               : browserOn
-                ? "Browser rate alerts on"
-                : "Turn on browser rate alerts"}
+                ? "Tab alerts on"
+                : "Turn on tab alerts"}
         </button>
       )}
 
@@ -228,21 +381,17 @@ export function NotifyToggle() {
           0.889 → 0.899 or 0.879).
         </p>
         <p className="mt-3">
-          <span className="text-ink">Browser rate alerts</span> work on Vercel. Keep
-          this site open in a tab, or install it as an app. Checks run about once a
-          minute in that browser.
+          <span className="text-ink">Background push</span> uses Upstash Redis + Vercel
+          Cron and can notify with the tab closed.
         </p>
-        {serverless ? (
+        <p className="mt-3">
+          <span className="text-ink">Tab alerts</span> poll while this site stays open.
+        </p>
+        {serverless ? null : (
           <p className="mt-3">
-            Desktop toasts and server push need a local{" "}
+            <span className="text-ink">Desktop toasts</span> need local{" "}
             <code className="text-[11px] text-ink">npm run dev</code> /{" "}
-            <code className="text-[11px] text-ink">npm start</code> process. Vercel
-            functions sleep between requests, so they cannot keep watching rates.
-          </p>
-        ) : (
-          <p className="mt-3">
-            <span className="text-ink">Desktop toasts</span> need this PC&apos;s Node
-            server running. They can notify even when the browser tab is closed.
+            <code className="text-[11px] text-ink">npm start</code>.
           </p>
         )}
       </div>

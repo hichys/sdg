@@ -11,6 +11,12 @@ export const CHANNELS = [
     handle: "libya_dollar",
     url: "https://t.me/libya_dollar",
   },
+  {
+    id: "fulus",
+    label: "Fulus",
+    handle: "fulus",
+    url: "https://fulus.ly/",
+  },
 ] as const;
 
 export type Channel = (typeof CHANNELS)[number];

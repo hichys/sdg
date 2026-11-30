@@ -40,6 +40,11 @@ export async function fetchUsdQuote(
   now = new Date(),
 ): Promise<UsdQuote> {
   const channel = getChannel(channelId);
+  if (channel.id === "fulus") {
+    const { fetchFulusUsdQuote } = await import("@/lib/fulus");
+    return fetchFulusUsdQuote(now);
+  }
+
   let response: Response;
   try {
     response = await fetch(channelPreviewUrl(channel), {

@@ -4,7 +4,7 @@ import {
   saveSubscription,
   type PushSubscriptionRecord,
 } from "@/lib/push-store";
-import { isServerlessHost } from "@/lib/runtime-env";
+import { hasDurableStore } from "@/lib/redis";
 import { ensureRateWatcher } from "@/lib/rate-watcher";
 
 export const runtime = "nodejs";
@@ -30,12 +30,12 @@ function parseSubscription(value: unknown): PushSubscriptionRecord | null {
 }
 
 export async function POST(request: Request) {
-  if (isServerlessHost()) {
+  if (!hasDurableStore()) {
     return Response.json(
       {
         ok: false,
         error:
-          "Server push is not available on Vercel. Turn on browser rate alerts on this page instead.",
+          "Push storage is not configured. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN on Vercel.",
       },
       { status: 503 },
     );
@@ -65,7 +65,7 @@ export async function DELETE(request: Request) {
     try {
       await removeSubscription(body.endpoint);
     } catch {
-      // Unsubscribing locally is enough when the host cannot store subscriptions.
+      // Local unsubscribe is enough if storage is unavailable.
     }
   }
   return Response.json({ ok: true });
