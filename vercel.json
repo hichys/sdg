@@ -4,7 +4,7 @@
   "crons": [
     {
       "path": "/api/cron/check-rates",
-      "schedule": "* * * * *"
+      "schedule": "0 12 * * *"
     }
   ]
 }
