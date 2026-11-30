@@ -4,6 +4,7 @@ const KEYS = {
   subscriptions: "lyd-sdg:subscriptions",
   lastRates: "lyd-sdg:last-rates",
   alertPrefs: "lyd-sdg:alert-prefs",
+  fulusCache: "lyd-sdg:fulus-cache",
 } as const;
 
 let cached: Redis | null | undefined;
