@@ -129,6 +129,28 @@ function pickRateFields(
   };
 }
 
+/** Fulus docs don't publish webhook schema; Test often sends `{ event: "ping" }`. */
+export function fulusWebhookEventName(body: unknown): string {
+  const root = asRecord(body);
+  if (!root) return "";
+  return String(root.event ?? root.type ?? root.name ?? root.action ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+export function isFulusWebhookPing(body: unknown): boolean {
+  const event = fulusWebhookEventName(body);
+  if (!event) return false;
+  return (
+    event === "ping" ||
+    event === "test" ||
+    event === "webhook.test" ||
+    event === "test.ping" ||
+    event.endsWith(".ping") ||
+    event.includes("test")
+  );
+}
+
 /**
  * Accept common Fulus webhook shapes (docs don't publish a fixed schema).
  * Returns USD entries only — other currencies are ignored by this app.
@@ -138,12 +160,56 @@ export function parseFulusWebhookPayload(body: unknown): FulusCache | null {
   const root = asRecord(body);
   const candidates: unknown[] = [];
 
+  const pushCandidate = (value: unknown) => {
+    if (value == null) return;
+    candidates.push(value);
+    const record = asRecord(value);
+    if (!record) return;
+    candidates.push(
+      record.data,
+      record.payload,
+      record.rate,
+      record.attributes,
+      record.rates,
+    );
+    if (Array.isArray(record.data)) candidates.push(...record.data);
+    if (Array.isArray(record.rates)) candidates.push(...record.rates);
+
+    // e.g. { rates: { USD: 11.27 } } or { USD: { rate: 11.27 } }
+    const ratesObj = asRecord(record.rates);
+    if (ratesObj?.USD != null) {
+      if (typeof ratesObj.USD === "number" || typeof ratesObj.USD === "string") {
+        candidates.push({
+          currency: "USD",
+          rate: ratesObj.USD,
+          timestamp: record.timestamp,
+        });
+      } else {
+        candidates.push({ currency: "USD", ...asRecord(ratesObj.USD) });
+      }
+    }
+    if (record.USD != null) {
+      if (typeof record.USD === "number" || typeof record.USD === "string") {
+        candidates.push({
+          currency: "USD",
+          rate: record.USD,
+          timestamp: record.timestamp,
+        });
+      } else {
+        candidates.push({ currency: "USD", ...asRecord(record.USD) });
+      }
+    }
+  };
+
   if (root) {
-    candidates.push(root.data, root.rate, root.payload, root);
-    if (Array.isArray(root.data)) candidates.push(...root.data);
-    if (Array.isArray(root.rates)) candidates.push(...root.rates);
+    pushCandidate(root);
+    pushCandidate(root.event);
+    pushCandidate(root.data);
+    pushCandidate(root.payload);
   }
-  if (Array.isArray(body)) candidates.push(...body);
+  if (Array.isArray(body)) {
+    for (const item of body) pushCandidate(item);
+  }
 
   for (const candidate of candidates) {
     const record = asRecord(candidate);

@@ -1,5 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { applyFulusWebhookRate } from "@/lib/fulus";
+import {
+  applyFulusWebhookRate,
+  fetchFulusUsdQuote,
+  fulusWebhookEventName,
+  isFulusWebhookPing,
+  parseFulusWebhookPayload,
+  writeFulusCache,
+} from "@/lib/fulus";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -21,14 +28,13 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 function header(request: Request, name: string): string | null {
-  // Request.headers is case-insensitive; keep a helper for clarity.
   return request.headers.get(name);
 }
 
 /** Collect every plausible signature header value Fulus might send. */
 function collectSignatureValues(request: Request): string[] {
   const names = [
-    "signature", // Spatie / many Laravel webhook packages
+    "signature",
     "x-signature",
     "x-fulus-signature",
     "x-webhook-signature",
@@ -98,7 +104,6 @@ function candidatePayloads(request: Request, rawBody: string): string[] {
     payloads.add(`${ts}:${rawBody}`);
   }
 
-  // Stripe-style signature header may embed t=
   const stripeLike =
     header(request, "x-signature") ||
     header(request, "signature") ||
@@ -142,6 +147,16 @@ function verifySigningSecret(request: Request, rawBody: string): boolean {
   );
 }
 
+function payloadPreview(body: unknown): unknown {
+  try {
+    const text = JSON.stringify(body);
+    if (text.length <= 800) return body;
+    return { truncated: true, preview: `${text.slice(0, 800)}…` };
+  } catch {
+    return null;
+  }
+}
+
 /** Health / dashboard check — does not expose the secret. */
 export async function GET() {
   return Response.json({
@@ -155,7 +170,7 @@ export async function GET() {
 
 /**
  * Fulus webhook receiver.
- * Dashboard URL: https://sdg-psi-lac.vercel.app/api/webhooks/fulus
+ * Docs only say “rates updated”; Test often sends `{ event: "ping"|… }` with no rate.
  */
 export async function POST(request: Request) {
   const rawBody = await request.text();
@@ -183,17 +198,48 @@ export async function POST(request: Request) {
     return Response.json({ error: "Expected JSON body." }, { status: 400 });
   }
 
-  const entry = await applyFulusWebhookRate(body);
+  const event = fulusWebhookEventName(body);
+
+  // Dashboard Test button — acknowledge without requiring a USD quote.
+  if (isFulusWebhookPing(body) && !parseFulusWebhookPayload(body)) {
+    return Response.json({
+      ok: true,
+      received: "ping",
+      event: event || "ping",
+    });
+  }
+
+  let entry = await applyFulusWebhookRate(body);
+
+  // Notification-style event: "rate updated" but no quote embedded → pull via API.
+  if (!entry && process.env.FULUS_API_TOKEN?.trim()) {
+    try {
+      const quote = await fetchFulusUsdQuote(new Date());
+      entry = {
+        currency: "USD",
+        rate: quote.rate,
+        timestamp: quote.postedAt,
+        fetchedAt: new Date().toISOString(),
+        source: "api",
+      };
+      await writeFulusCache(entry);
+    } catch {
+      // fall through to 422 with payload preview
+    }
+  }
+
   if (!entry) {
     return Response.json(
       {
         ok: false,
         error:
-          "No USD rate in payload. Send currency/rate/timestamp (or data: { … }).",
+          "No USD rate in payload. Real updates should include currency/rate/timestamp (or data: { … }).",
+        event: event || null,
         receivedKeys:
           body && typeof body === "object" && !Array.isArray(body)
             ? Object.keys(body as object)
             : typeof body,
+        payload: payloadPreview(body),
       },
       { status: 422 },
     );
@@ -205,5 +251,6 @@ export async function POST(request: Request) {
     rate: entry.rate,
     timestamp: entry.timestamp,
     source: entry.source,
+    event: event || null,
   });
 }
